@@ -695,7 +695,8 @@ def analyse(rdir: str, cpu: dict, dut_info: dict, health_max: dict, state: str,
         return [json.loads(x) for x in f.read_text().splitlines() if x.strip()] if f.exists() else []
     snmp_rows = jl("dut-snmp.jsonl")
     if snmp_rows:   # U5 summary
-        ok = [r for r in snmp_rows if "cpu_pct" in r or "if" in r]
+        # a poll that got no answer still carries "if": None, so test the values, not the keys
+        ok = [r for r in snmp_rows if r.get("cpu_pct") is not None or r.get("if") is not None]
 
         def col(f):
             return [v for v in (f(r) for r in ok) if v is not None]
