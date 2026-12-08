@@ -148,3 +148,21 @@ def test_scheme_tables_and_store(tmp_path):
     assert r.hub.last["type"] == "scheme" and st.scheme("s-1")["compare"][0]["knee_rate"] == 8
     assert st.fail_unfinished_schemes() == ["s-1"] and st.scheme("s-1")["state"] == "failed"
     assert st.schemes()[0]["id"] == "s-1"
+
+
+def test_dut_node_gets_no_routers(tmp_path):
+    """BIRD stand-in on CMNODE06 (run 2026-12-08): the DUT's own node must not host routers."""
+    from tgen_controller.engine import make_plan
+    from tgen_controller.scenario import Scenario
+    from tgen_controller.settings import Node, Settings
+
+    nodes = [Node(f"CMNODE0{i}", f"192.168.100.1{i}", f"10.100.0.1{i}", f"192.168.100.1{i}:7700",
+                  0.7 if i == 1 else 1.0) for i in range(1, 7)]
+    cfg = Settings(config_path=tmp_path / "c.toml", data_dir=tmp_path, password_hash="", secret=b"x",
+                   nodes=nodes, agent_token="t")
+    sc = Scenario.model_validate({"name": "t", "dut": {"ip": "10.100.0.16"}, "routers": {"total": 60, "prefixes": 10},
+                                  "phases": PRESETS["quick_check"]["phases"]})
+    plans, meta = make_plan(cfg, sc, "r-test", "10.100.0.16", 64500, "route_server", inv={})
+    assert sum(meta["router_counts"].values()) == 60
+    assert not meta["router_counts"].get("CMNODE06")
+    assert all(r["node"] != "CMNODE06" for r in meta["routers"])

@@ -660,7 +660,9 @@ def make_plan(cfg: Settings, sc: Scenario, rid: str, dut_ip: str, asn: int, role
     from tgen import inventory
     from tgen.planner import NodeSpec, Scenario as PlanScenario, build
 
-    nodes = [NodeSpec(n.name, n.weight, [1, 2, 3]) for n in cfg.nodes]
+    # a node whose traffic address is the DUT (BIRD stand-in on CMNODE06) gets no routers: the DUT
+    # would see their sessions come from its own host, and BIRD rejects local neighbours
+    nodes = [NodeSpec(n.name, n.weight, [1, 2, 3]) for n in cfg.nodes if n.traffic_ip != dut_ip]
     skip = [n.traffic_ip for n in cfg.nodes] + cfg.reserved_ips + inventory.reserved_ips(inv) + [dut_ip]
     ps = PlanScenario(run_id=rid, dut_ip=dut_ip, dut_asn=asn, role=role, routers_total=sc.routers.total,
                       prefixes_per_router=sc.routers.prefixes, seed=sc.routers.seed,
