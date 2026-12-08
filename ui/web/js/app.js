@@ -325,7 +325,11 @@ function askPassword(okLabel) {
   });
 }
 
-let sessionPw = null;   // kept in this page's memory only, for the buttons and the next run
+let sessionPw = null;   // {key, pw}: kept in this page's memory only, for the buttons and the next run
+// one password per login (user@host): a password typed for one device is never sent to another
+function pwKey() { return ($("sshUser").value.trim() || "") + "@" + ($("sshHost").value.trim() || $("dutIp").value.trim()); }
+function cachedPw() { return sessionPw && sessionPw.key === pwKey() ? sessionPw.pw : null; }
+const AUTH_ERR = /auth|password|login|permission denied/i;
 function renderSnmp() {
   const p = dutProfile(), on = $("snmpOn").checked;
   $("snmpFields").querySelectorAll("input, button").forEach((x) => { x.dataset.forceDisabled = on ? "0" : "1"; x.disabled = !on || runActive(); });
@@ -356,14 +360,14 @@ async function dutButton(action) {
   const status = $("dutStatus"), dot = $("dutDot");
   let pw = null;
   if (action !== "preview" && needPassword()) {
-    pw = sessionPw || await askPassword(t("common.ok"));
+    pw = cachedPw() || await askPassword(t("common.ok"));
     if (pw === null) return;
-    sessionPw = pw;
+    sessionPw = { key: pwKey(), pw };
   }
   status.textContent = t("ui.dut.working"); dot.style.background = "#A3A3B8";
   try {
     const r = await post(`/api/dut/${action}`, { dut: dutSpec(pw, $("enable").value || null), routers: intOr("rTotal", 60) });
-    if (!r.ok) { if (/auth|password|login/i.test(r.error || "")) sessionPw = null; throw new Error(r.error || "failed"); }
+    if (!r.ok) { if (AUTH_ERR.test(r.error || "")) sessionPw = null; throw new Error(r.error || "failed"); }
     dot.style.background = "#1F8A5B";
     if (action === "test") {
       S.dutResult = r;
@@ -524,7 +528,7 @@ function delPhase() { if (S.phases.length > 1) { S.phases.splice(S.sel, 1); S.se
 async function start() {
   let pw = null;
   if ($("configure").checked && needPassword()) {
-    pw = sessionPw || await askPassword(t("ui.start.go"));
+    pw = cachedPw() || await askPassword(t("ui.start.go"));
     if (pw === null) return;
   }
   const sb = $("startBtn"); sb.disabled = true; sb.textContent = t("ui.starting");
