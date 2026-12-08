@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "tgen/bgp.hpp"
+#include "tgen/dataplane.hpp"
 #include "tgen/garp.hpp"
 #include "tgen/run.hpp"
 
@@ -36,6 +37,7 @@ void usage() {
                "usage: tgen-agent --plan PLAN.json --out RESULT.json\n"
                "       tgen-agent serve --listen ADDRESS:PORT --token-file FILE [--iface eth0]\n"
                "       tgen-agent garp --iface eth0 IP...        (gratuitous ARP; needs CAP_NET_RAW)\n"
+               "       tgen-agent traffic send|sink|compare ...   (data plane, P6; needs CAP_NET_RAW)\n"
                "       tgen-agent --version\n",
                TGEN_VERSION);
 }
@@ -90,6 +92,7 @@ int cli(const std::string& plan_path, const std::string& out_path) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && std::string(argv[1]) == "traffic") return tgen::dp::traffic_main(argc - 2, argv + 2, TGEN_VERSION);
   if (argc >= 2 && std::string(argv[1]) == "garp") {
     std::string iface;
     std::vector<std::uint32_t> ips;

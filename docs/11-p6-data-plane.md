@@ -1,6 +1,6 @@
 # 11 — P6 data plane: build plan
 
-Status: **plan, waiting for review** (2026‑12‑08). Nothing is built yet.
+Status: plan **approved 2026‑12‑08** (Q1–Q4 as recommended). **P6a built** (agent 0.5.0, §6); not yet run on the cluster.
 
 Spec references: §8 BGP stateless, §9 data plane, §10.1 safety, §10.2 CMNODE01 reservation, F11, D4 (MRT), D6 (shapes), D7 (L2 and L1, gate on L2). Controls: doc 04, G1, S2, T1–T16, M7, H4.
 
@@ -114,3 +114,28 @@ P6a and P6b come first, because AC2 decides whether `AF_PACKET` is enough or whe
 - **Q2. AC2 frame size:** gate on IMIX as the spec says (99.2 % of line rate), or on 1518 B frames (L2 is then 98.7 % of L1, so 940 Mbit/s L2 needs 952 Mbit/s L1)? I suggest measuring both and keeping IMIX as the gate if it holds.
 - **Q3. MRT:** prefixes only now and real AS paths in P7 (recommended), or AS paths now?
 - **Q4. Sink for AC2:** CMNODE06 with no DUT in the path, as in T09, is what I recommend. Through the ASR‑920 is the alternative, which would also measure its forwarding.
+
+## 6. P6a — what is built (agent 0.5.0, 2026‑12‑08)
+
+**Decisions (2026‑12‑08):** Q1 P6a → P6b first · Q2 measure IMIX and 1518 B, gate on IMIX if it holds · Q3 MRT prefixes only · Q4 AC2 into CMNODE06 without a DUT.
+
+| Part | File | What |
+|---|---|---|
+| Frame builder | `agent/src/dataplane.cpp` | one template per flow; IPv4 + TCP/UDP/ICMP echo; fixed, range or IMIX 7:4:1 sizes; zeros/random/incrementing payload with precomputed checksum prefix sums; marker (see the header of `dataplane.hpp`) |
+| Sender | `agent/src/dp_io.cpp` | `AF_PACKET` TX ring (TPACKET_V2, 1 024 slots, `PACKET_QDISC_BYPASS`); token bucket on L1 bits or frames, 100 µs ticks, ≤ 32 frames per `send()`; ramp‑up, on/off and ramp shapes; absolute start time; one thread per core |
+| Sink | `agent/src/dp_io.cpp` | `AF_PACKET` RX ring (TPACKET_V3, 32 × 1 MiB), cBPF filter (IPv4, our ID tag, destination subnets), `PACKET_FANOUT_HASH` over N threads; per (node, flow) sequence tracking (gaps = loss, late = reordered), one‑way latency histogram, 100 ms bins per (node, group), ring drops |
+| CLI | `agent/src/dp_cli.cpp` | `tgen-agent traffic send · sink · compare`; refuses the lab subnets, multicast and broadcast MACs, and rates above link − 20 Mbit/s; resolves the next hop by ARP; per‑second rate and node CPU |
+| Cluster test | `tools/tgen_traffic_test.sh` | from CMNODE01: sink on CMNODE06, senders on the others at one start time, rate split by weight (CMNODE01 0.7); collects the JSON files and prints loss, AC2 and AC3 |
+| Tests | `agent/tests/test_dataplane.cpp` | 9 tests: checksums for every protocol and size, IMIX mix and mean (361.8 B), marker round trip and per‑flow sequence, loss/reorder accounting, latency quantiles, shapes, the BPF filter (run in a small interpreter), bad specs |
+
+**Local check (veth pair in a container):**
+- 100 Mbit/s L1 IMIX for 10 s: 309 994 frames sent and received, 0 loss, L2/L1 = 94.8 % as expected for IMIX.
+- 900 Mbit/s L1, 2 TX threads: 2 199 234 frames, 0 loss, 0 ring drops.
+- A 1 000‑frame capture in tshark: every IPv4, TCP, UDP and ICMP checksum good, 0 malformed at L2–L4. The DNS and TLS dissectors flag our payload on ports 53 and 443 as malformed, which is expected for crafted payload.
+
+**On the cluster (P6a "done when", then P6b):**
+```bash
+tools/tgen_traffic_test.sh --senders 2 --rate 190M --duration 60       # P6a: one node -> CMNODE06
+tools/tgen_traffic_test.sh --rate 992M --duration 660                  # P6b: AC2 at IMIX
+tools/tgen_traffic_test.sh --rate 952M --size 1518 --duration 660      # P6b: AC2 at 1518 B
+```

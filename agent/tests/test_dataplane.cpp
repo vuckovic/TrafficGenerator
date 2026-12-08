@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+#include <gtest/gtest.h>
+
+#include <map>
+
+#include "tgen/dataplane.hpp"
+
+using namespace tgen::dp;
+
+namespace {
+
+TrafficSpec spec(int tcp, int udp, int icmp) {
+  TrafficSpec s;
+  s.node = 3;
+  s.src_mac = parse_mac("02:00:00:00:00:03");
+  s.dst_mac = parse_mac("02:00:00:00:00:10");
+  s.src = {parse_cidr("198.18.0.0/16")};
+  s.dst = {parse_cidr("198.19.0.0/24"), parse_cidr("198.19.1.0/24")};
+  s.pct_tcp = tcp;
+  s.pct_udp = udp;
+  s.pct_icmp = icmp;
+  s.flows = 64;
+  s.payload = Payload::Random;
+  return s;
+}
+
+std::uint32_t get32(const std::uint8_t* p) {
+  return (std::uint32_t{p[0]} << 24) | (std::uint32_t{p[1]} << 16) | (std::uint32_t{p[2]} << 8) | p[3];
+}
+
+// verifies the IPv4 header and L4 checksums of a frame we built
+void check_frame(const std::uint8_t* f, int wire) {
+  const int len = wire - kFcs;
+  const std::uint8_t* ip = f + 14;
+  ASSERT_EQ(((ip[2] << 8) | ip[3]), len - 14);
+  EXPECT_EQ(csum_fold(csum_add(0, ip, 20)), 0) << "IPv4 header checksum";
+  const int l4_len = len - 34;
+  const std::uint8_t proto = ip[9];
+  std::uint32_t s = 0;
+  if (proto != 1) {
+    std::uint8_t ph[12] = {ip[12], ip[13], ip[14], ip[15], ip[16], ip[17], ip[18], ip[19], 0, proto,
+                           static_cast<std::uint8_t>(l4_len >> 8), static_cast<std::uint8_t>(l4_len)};
+    s = csum_add(0, ph, 12);
+  }
+  s = csum_add(s, ip + 20, static_cast<std::size_t>(l4_len));
+  EXPECT_EQ(csum_fold(s), 0) << "L4 checksum, proto " << int(proto) << ", frame " << wire;
+}
+
+// minimal cBPF interpreter for the opcodes bpf_program() uses
+std::uint32_t run_bpf(const std::vector<sock_filter>& p, const std::uint8_t* d, std::size_t n) {
+  std::uint32_t A = 0;
+  for (std::size_t pc = 0; pc < p.size(); ++pc) {
+    const auto& i = p[pc];
+    switch (i.code) {
+      case BPF_LD | BPF_H | BPF_ABS: if (i.k + 2 > n) return 0; A = (d[i.k] << 8) | d[i.k + 1]; break;
+      case BPF_LD | BPF_B | BPF_ABS: if (i.k + 1 > n) return 0; A = d[i.k]; break;
+      case BPF_LD | BPF_W | BPF_ABS: if (i.k + 4 > n) return 0; A = get32(d + i.k); break;
+      case BPF_ALU | BPF_AND | BPF_K: A &= i.k; break;
+      case BPF_JMP | BPF_JEQ | BPF_K: pc += (A == i.k) ? i.jt : i.jf; break;
+      case BPF_RET | BPF_K: return i.k;
+      default: ADD_FAILURE() << "opcode " << i.code; return 0;
+    }
+  }
+  ADD_FAILURE() << "fell off the program";
+  return 0;
+}
+
+}  // namespace
+
+TEST(DataPlane, ParsesRatesSubnetsMacs) {
+  EXPECT_DOUBLE_EQ(parse_rate_bps("190M"), 190e6);
+  EXPECT_DOUBLE_EQ(parse_rate_bps("1G"), 1e9);
+  EXPECT_DOUBLE_EQ(parse_rate_bps("900000k"), 9e8);
+  EXPECT_THROW(parse_rate_bps("fast"), std::invalid_argument);
+  const Cidr c = parse_cidr("198.19.7.9/16");
+  EXPECT_EQ(c.net, 0xc6130000u);
+  EXPECT_EQ(c.size(), 65536u);
+  EXPECT_TRUE(c.overlaps(parse_cidr("198.19.200.0/24")));
+  EXPECT_FALSE(c.overlaps(parse_cidr("10.100.0.0/24")));
+  EXPECT_THROW(parse_cidr("198.19.0.0/33"), std::invalid_argument);
+  EXPECT_EQ(format_mac(parse_mac("2c:cf:67:0A:0b:0c")), "2c:cf:67:0a:0b:0c");
+}
+
+TEST(DataPlane, ChecksumsValidForEveryProtocolAndSize) {
+  for (auto [t, u, i] : {std::tuple{100, 0, 0}, {0, 100, 0}, {0, 0, 100}}) {
+    for (int size : {64, 65, 594, 1517, 1518}) {
+      TrafficSpec s = spec(t, u, i);
+      s.size_mode = SizeMode::Fixed;
+      s.size_lo = size;
+      FrameBuilder fb(s, 0, s.flows);
+      std::uint8_t buf[2048];
+      for (int k = 0; k < 5; ++k) {
+        const int w = fb.next(buf, 123456u + static_cast<unsigned>(k));
+        ASSERT_EQ(w, size);
+        check_frame(buf, w);
+      }
+    }
+  }
+}
+
+TEST(DataPlane, ImixCycleAndMean) {
+  TrafficSpec s = spec(60, 35, 5);
+  FrameBuilder fb(s, 0, s.flows);
+  std::map<int, int> n;
+  for (int k = 0; k < 1200; ++k) n[fb.next_size()]++;
+  EXPECT_EQ(n[64], 700);
+  EXPECT_EQ(n[594], 400);
+  EXPECT_EQ(n[1518], 100);
+  EXPECT_NEAR(fb.mean_frame(), 361.83, 0.01);
+}
+
+TEST(DataPlane, MarkerRoundTripAndSeqPerFlow) {
+  TrafficSpec s = spec(60, 35, 5);
+  FrameBuilder fb(s, 100, s.flows);
+  std::uint8_t buf[2048];
+  std::map<int, std::uint32_t> next_seq;
+  for (int k = 0; k < 3 * s.flows; ++k) {
+    const int w = fb.next(buf, 777u + static_cast<unsigned>(k));
+    Marker m;
+    ASSERT_TRUE(decode(buf, static_cast<std::size_t>(w - kFcs), m));
+    EXPECT_EQ(m.node, 3);
+    EXPECT_EQ(m.tx_us, 777u + static_cast<unsigned>(k));
+    EXPECT_GE(m.flow, 100);
+    EXPECT_LT(m.flow, 100 + s.flows);
+    EXPECT_EQ(m.group, m.flow % 2);                    // one group per destination subnet
+    EXPECT_EQ(m.seq, next_seq[m.flow]++);
+    // the destination address is in the group's subnet
+    EXPECT_TRUE(s.dst[static_cast<std::size_t>(m.group)].contains(get32(buf + 30)));
+  }
+}
+
+TEST(DataPlane, SeqTrackerCountsGapsAndLateFrames) {
+  SeqTracker t;
+  std::uint64_t lost = 0, late = 0;
+  for (std::uint32_t q : {0u, 1u, 2u, 5u, 6u}) t.on(1, 7, q, lost, late);   // 3, 4 missing
+  EXPECT_EQ(lost, 2u);
+  t.on(1, 7, 3, lost, late);                                              // 3 arrives late
+  EXPECT_EQ(lost, 1u);
+  EXPECT_EQ(late, 1u);
+  t.on(2, 7, 4, lost, late);                                              // other node: first frame seq 4
+  EXPECT_EQ(lost, 5u);
+  EXPECT_EQ(t.expected(1), 7u);
+  EXPECT_EQ(t.expected(2), 5u);
+}
+
+TEST(DataPlane, LatencyQuantiles) {
+  LatencyHist h;
+  for (int i = 1; i <= 1000; ++i) h.add(i);
+  h.add(-5);
+  EXPECT_EQ(h.negative(), 1u);
+  EXPECT_NEAR(h.quantile(0.5), 500, 40);
+  EXPECT_NEAR(h.quantile(0.99), 990, 70);
+  EXPECT_EQ(h.max(), 1000);
+}
+
+TEST(DataPlane, ShapeFactors) {
+  ShapeSpec s;
+  s.ramp_up_s = 5;
+  EXPECT_DOUBLE_EQ(s.factor(2.5), 0.5);
+  EXPECT_DOUBLE_EQ(s.factor(10), 1.0);
+  s.ramp_up_s = 0;
+  s.shape = Shape::OnOff;
+  s.on_ms = 100;
+  s.off_ms = 300;
+  EXPECT_DOUBLE_EQ(s.factor(0.05), 1.0);
+  EXPECT_DOUBLE_EQ(s.factor(0.2), 0.0);
+  s.shape = Shape::Ramp;
+  s.ramp_from = 0.2;
+  s.ramp_to = 1.0;
+  s.ramp_s = 10;
+  EXPECT_NEAR(s.factor(5), 0.6, 1e-9);
+}
+
+TEST(DataPlane, BpfAcceptsOnlyOurFramesToTheSubnets) {
+  TrafficSpec s = spec(60, 35, 5);
+  FrameBuilder fb(s, 0, s.flows);
+  std::uint8_t buf[2048];
+  const int w = fb.next(buf, 1);
+  const auto len = static_cast<std::size_t>(w - kFcs);
+  EXPECT_NE(run_bpf(bpf_program({}), buf, len), 0u);
+  EXPECT_NE(run_bpf(bpf_program(s.dst), buf, len), 0u);
+  EXPECT_NE(run_bpf(bpf_program({parse_cidr("203.0.113.0/24"), parse_cidr("198.19.0.0/16")}), buf, len), 0u);
+  EXPECT_EQ(run_bpf(bpf_program({parse_cidr("203.0.113.0/24")}), buf, len), 0u);
+  buf[18] = 0x12;                                    // not our IPv4 ID tag
+  EXPECT_EQ(run_bpf(bpf_program({}), buf, len), 0u);
+  buf[18] = kIdTag;
+  buf[13] = 0xdd;                                    // not IPv4
+  EXPECT_EQ(run_bpf(bpf_program({}), buf, len), 0u);
+}
+
+TEST(DataPlane, RejectsBadSpecs) {
+  TrafficSpec s = spec(50, 30, 10);                  // 90 %
+  EXPECT_THROW(FrameBuilder(s, 0, 10), std::invalid_argument);
+  s = spec(60, 35, 5);
+  s.size_mode = SizeMode::Fixed;
+  s.size_lo = 40;
+  EXPECT_THROW(FrameBuilder(s, 0, 10), std::invalid_argument);
+}
