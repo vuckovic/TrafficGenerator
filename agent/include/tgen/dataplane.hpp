@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -169,9 +170,12 @@ class Sender {
   struct Totals { std::uint64_t frames = 0, l2_bytes = 0, ring_full = 0; };
   Totals totals() const;
   nlohmann::json result() const;
+  std::string error() const;                       // first TX error, empty if none
  private:
   struct Worker;
   void loop(Worker& w);
+  mutable std::mutex err_m_;
+  std::string error_;
   TxConfig cfg_;
   std::vector<std::unique_ptr<Worker>> workers_;
   std::vector<std::thread> threads_;

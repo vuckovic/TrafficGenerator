@@ -18,6 +18,7 @@
 
 #include <httplib.h>
 
+#include "tgen/dp_job.hpp"
 #include "tgen/garp.hpp"
 #include "tgen/run.hpp"
 
@@ -60,6 +61,7 @@ struct Agent {
   std::vector<std::string> addresses;  // /32s we added (removed on DELETE)
   std::string iface;
   std::atomic<std::int64_t> last_seen_ns{0};
+  std::unique_ptr<dp::TrafficJob> traffic;   // P6c: one sender or sink job, independent of the BGP run
 
   void remove_addresses() {
     for (const auto& a : addresses) run_cmd({ip_tool(), "addr", "del", a + "/32", "dev", iface});
@@ -198,6 +200,9 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
                      {"run_id", ag.run ? ag.run->plan().run_id : ""}, {"now_ms", now_ns() / 1'000'000},
                      {"routers", ag.run ? ag.run->routers() : 0}, {"sessions", by_state},
                      {"cores", std::thread::hardware_concurrency()},
+                     {"traffic", ag.traffic ? json{{"state", ag.traffic->state()}, {"role", ag.traffic->spec().role},
+                                                   {"run_id", ag.traffic->spec().run_id}}
+                                            : json{{"state", "idle"}}},
                      {"host", host_info(ag.default_iface)}});
   });
 
@@ -207,6 +212,7 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
     std::lock_guard lk(ag.m);
     if (ag.state == "running" || ag.state == "loaded")
       return reply(res, 409, {{"error", "a run is " + ag.state}});
+    if (ag.traffic && ag.traffic->state() == "running") return reply(res, 409, {{"error", "traffic is running"}});
     restart = true;
     reply(res, 202, {{"restarting", true}});
     std::thread([&svr] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); svr.stop(); }).detach();
@@ -309,14 +315,81 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
     reply(res, 200, {{"state", ag.state}});
   });
 
+  // ---- traffic (P6c, docs/07-agent-api.md §traffic): one sender or sink job
+  svr.Put("/v1/traffic", [&](const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard lk(ag.m);
+    if (ag.traffic) return reply(res, 409, {{"error", "a traffic job is loaded (" + ag.traffic->state() + "); DELETE /v1/traffic first"}});
+    try {
+      auto spec = dp::job_from_json(json::parse(req.body), ag.default_iface, dp::node_from_hostname());
+      const std::string role = spec.role;
+      ag.traffic = std::make_unique<dp::TrafficJob>(std::move(spec));
+      json r = {{"state", "loaded"}, {"role", role}};
+      if (role == "send") {
+        r["node"] = ag.traffic->spec().tx.spec.node;
+        r["dst_mac"] = dp::format_mac(ag.traffic->spec().tx.spec.dst_mac);
+        r["threads"] = ag.traffic->spec().tx.cores.size();
+      }
+      std::fprintf(stderr, "traffic %s loaded (%s)\n", ag.traffic->spec().run_id.c_str(), role.c_str());
+      reply(res, 200, r);
+    } catch (const std::invalid_argument& e) {
+      reply(res, 400, {{"error", std::string("traffic: ") + e.what()}});
+    } catch (const std::exception& e) {
+      ag.traffic.reset();
+      reply(res, 500, {{"error", std::string("traffic: ") + e.what()}});
+    }
+  });
+
+  svr.Post("/v1/traffic/start", [&](const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard lk(ag.m);
+    if (!ag.traffic || ag.traffic->state() != "loaded") return reply(res, 409, {{"error", "no traffic job loaded"}});
+    try {
+      const json j = req.body.empty() ? json::object() : json::parse(req.body);
+      const std::int64_t at_ms = j.value("at_ms", std::int64_t{0});
+      ag.traffic->start(at_ms * 1'000'000);
+      reply(res, 202, {{"state", "running"}, {"at_ms", at_ms}});
+    } catch (const std::exception& e) {
+      reply(res, 400, {{"error", e.what()}});
+    }
+  });
+
+  svr.Get("/v1/traffic/stats", [&](const httplib::Request&, httplib::Response& res) {
+    std::lock_guard lk(ag.m);
+    if (!ag.traffic) return reply(res, 409, {{"error", "no traffic job loaded"}});
+    reply(res, 200, ag.traffic->stats());
+  });
+
+  svr.Post("/v1/traffic/stop", [&](const httplib::Request&, httplib::Response& res) {
+    std::lock_guard lk(ag.m);
+    if (!ag.traffic) return reply(res, 409, {{"error", "no traffic job loaded"}});
+    ag.traffic->stop();
+    reply(res, 200, {{"state", ag.traffic->state()}});
+  });
+
+  svr.Get("/v1/traffic/result", [&](const httplib::Request&, httplib::Response& res) {
+    std::lock_guard lk(ag.m);
+    if (!ag.traffic) return reply(res, 409, {{"error", "no traffic job loaded"}});
+    if (ag.traffic->state() != "finished") return reply(res, 409, {{"error", "traffic job " + ag.traffic->state()}});
+    reply(res, 200, ag.traffic->result());
+  });
+
+  svr.Delete("/v1/traffic", [&](const httplib::Request&, httplib::Response& res) {
+    std::lock_guard lk(ag.m);
+    ag.traffic.reset();   // stops and joins
+    reply(res, 200, {{"state", "idle"}});
+  });
+
   // watchdog: a running run without controller contact stops by itself (spec §10)
   std::atomic<bool> quit{false};
   std::thread watchdog([&] {
     while (!quit) {
       std::this_thread::sleep_for(std::chrono::milliseconds(250));
       std::lock_guard lk(ag.m);
-      if (!ag.run || ag.state != "running") continue;
       const double idle_s = static_cast<double>(now_ns() - ag.last_seen_ns) / 1e9;
+      if (ag.traffic && ag.traffic->state() == "running" && idle_s > ag.traffic->spec().controller_timeout_s) {
+        std::fprintf(stderr, "watchdog: no contact with the controller for %.1f s - stopping the traffic\n", idle_s);
+        ag.traffic->stop();
+      }
+      if (!ag.run || ag.state != "running") continue;
       if (idle_s > ag.run->plan().controller_timeout_s) {
         std::fprintf(stderr, "watchdog: no contact with the controller for %.1f s - stopping the run\n", idle_s);
         try { ag.run->stop(); } catch (...) {}
@@ -328,6 +401,10 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
   std::fprintf(stderr, "tgen-agent %s serving on %s (node %s)\n", version.c_str(), listen.c_str(), ag.node_name.c_str());
   const bool ok = svr.listen(host, port);
   quit = true;
+  {
+    std::lock_guard lk(ag.m);
+    ag.traffic.reset();
+  }
   if (restart) {
     std::lock_guard lk(ag.m);
     ag.run.reset();

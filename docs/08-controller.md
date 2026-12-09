@@ -77,6 +77,19 @@ All bodies are JSON. Times are ms since the Unix epoch.
   - CMNODE01 at weight 0.7;
   - DUT, node and inventory addresses are skipped.
 
+- **`routers.per_node`** (R1, 2026‑12‑09): `{"CMNODE01": 8, "CMNODE02": 13, …}` sets the routers per node by hand; `total` becomes their sum. A node that is the DUT itself is refused.
+- **`run_type: "traffic"`** (P6c, 2026‑12‑09): no phases; a `traffic` block instead (doc 04 T1–T15, S2):
+
+```json
+{"name": "AC2 IMIX", "run_type": "traffic",
+ "traffic": {"senders": ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05"], "sink": "CMNODE06",
+             "next_hop": null, "rate_mbps": 992, "split": "weighted", "duration_s": 660, "ramp_up_s": 5,
+             "shape": "constant", "size": "imix", "mix": [60, 35, 5], "src": "198.18.0.0/16", "dst": "198.19.0.0/16",
+             "flows": 10000, "dscp": 0, "ttl": 64, "marker": true, "threads": 1, "sink_threads": 3}}
+```
+
+  The engine (`traffic.py`) checks the nodes (never CMNODE01 as sink, §10.2), the subnets (§10.1), the next hop (test network) and every node's share against link − 20 Mbit/s; loads the sink, then the senders; starts them all at one time 2 s ahead; ticks once a second (`tick.traffic`: TX and RX rates, running loss against the previous second's TX count, per‑node rows); stops the sink 2 s after the senders. Stop reaches the senders at once and the sink 2 s later, so frames in flight still count. The analysis writes `report.json` (`run_type: "traffic"`, totals, per node, sink latency and receive path, 1 s series) and `summary.txt`, with gate rows **AC2 throughput** (best 10‑minute window ≥ 940 Mbit/s L2; INFO for shorter runs), **AC2 loss** (< 0.1 %) and **AC3 node CPU** (p95 ≤ 70 %).
+
 ### 4.2 Timeline
 
 Each phase is sent to every agent with an absolute start time 1 s ahead, so all nodes switch at the same moment.

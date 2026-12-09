@@ -4,6 +4,7 @@ import { t, num, lang } from "./i18n.js";
 import { get, post, api } from "./api.js";
 import { runFacts, fmtDur } from "./history.js";
 import { renderFigures, renderCompare } from "./repfigs.js";
+import { trafficChartInto } from "./traffic.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -77,11 +78,19 @@ export function renderReport() {
   const state = { done: t("state.done"), failed: t("history.state.failed"), stopped: t("history.state.stopped") }[r.state] || t("history.state.running");
   $("repMeta").textContent = t("report.meta", { id: r.id, date: new Date(r.created_ms).toLocaleString(lang()), dur: fmtDur(f.dur), state })
     + (f.scheme ? " · " + t("report.scheme", { id: f.scheme }) : "");
+  const traffic = (rep && rep.run_type === "traffic") || sc.run_type === "traffic";
+  if (traffic) {   // P6c: a traffic run (senders -> sink)
+    const tr = (rep && rep.traffic) || sc.traffic || {};
+    $("repTitle").textContent = t("traffic.report.title", { name: r.name, rate: tr.rate_mbps ? num(tr.rate_mbps) + " Mbit/s L1" : num(tr.rate_kpps) + " kpps", size: tr.size || "imix" });
+    $("repSub").textContent = t("traffic.report.sub", { senders: (tr.senders || []).join(", "), sink: tr.sink || "—", hop: (rep && rep.next_hop) || tr.next_hop || tr.sink || "—",
+      cv: rep ? rep.version.controller : "—" });
+  } else {
   $("repTitle").textContent = t("report.title", { dut: (rep && rep.dut && rep.dut.profile ? rep.dut.label : null) || f.dutLabel,
     name: f.scheme ? r.name.slice(f.scheme.length + 1) : r.name, routers: num(f.routers), prefixes: num(f.prefixes) });
   const role = (rep && rep.dut && rep.dut.role) || (sc.dut || {}).role;
   $("repSub").textContent = t("report.sub", { role: role ? t("dut.role." + role) : "—", nodes: rep ? (rep.generator.nodes || []).length : "—",
     cv: rep ? rep.version.controller : "—", av: rep ? (rep.version.agents || []).join(", ") : "—" });
+  }
   $("repDutLog").href = `#logs/${r.id}`;
   $("repCsv").href = `/api/runs/${r.id}/report.csv`; $("repJson").href = `/api/runs/${r.id}/report`;
   $("repJson").setAttribute("download", `${r.id}-report.json`);
@@ -107,7 +116,17 @@ export function renderReport() {
   // key figures
   const kb = $("repKey"); kb.innerHTML = "";
   const row = (k, v) => kb.append(el("tr", {}, el("td", { class: "td", style: "white-space:normal", text: t(k) }), el("td", { class: "td mono", style: "white-space:normal", text: v })));
-  if (rep) {
+  if (rep && traffic) {
+    const k = rep.totals, sk = rep.sink || {}, hm = rep.controller_health_max || {};
+    row("traffic.report.k.sent", `${num(k.sent)} · ${num(k.tx_l2_mbps, 1)} Mbit/s L2 (${num(k.tx_l1_mbps, 1)} L1)`);
+    if (rep.sink) {
+      row("traffic.report.k.received", `${num(k.received)} · ${t("traffic.report.steady", { v: num(k.rx_l2_mbps_steady, 1) })}`);
+      row("traffic.report.k.best10", k.rx_l2_mbps_best_10min === null ? "—" : num(k.rx_l2_mbps_best_10min, 1) + " Mbit/s L2");
+      row("traffic.report.k.loss", `${num(k.lost)} · ${k.loss_pct === null ? "—" : num(k.loss_pct, 4) + " %"}`);
+      row("traffic.report.k.reorder", `${num(sk.reordered)} · ${num(sk.ring_drops)}`);
+    } else row("traffic.report.k.received", t("traffic.no_sink"));
+    row("report.k.health", `${ms(hm.api_p95_ms)} ms · ${ms(hm.ws_delay_ms)} ms`);
+  } else if (rep) {
     const s = rep.sessions, c = rep.convergence, w = rep.withdraw || {}, d = rep.dut_output || {}, k = rep.correctness, hm = rep.controller_health_max || {};
     row("report.k.sessions", `${s.established}/${s.configured}` + (s.all_established_after_s !== null && s.all_established_after_s !== undefined ? ` · ${sec(s.all_established_after_s)}` : ""));
     row("report.k.setup", `${ms(s.setup_ms.p50)} / ${ms(s.setup_ms.p99)} ms`);
@@ -121,18 +140,43 @@ export function renderReport() {
     row("report.k.resets", num(s.resets));
     row("report.k.health", `${ms(hm.api_p95_ms)} ms · ${ms(hm.ws_delay_ms)} ms`);
   } else row("report.gate.none", "—");
-  // latency
+  // latency (traffic runs: one-way sender -> sink latency in µs)
+  $("repLh").textContent = t(traffic ? "traffic.report.lat_h" : "report.latency");
+  $("repDutH").hidden = traffic;
   const lb = $("repLat"); lb.innerHTML = "";
-  if (rep) [["report.lat.announce", rep.latency_announce_ms], ["report.lat.withdraw", rep.latency_withdraw_ms]].forEach(([k, l]) => {
+  if (rep && traffic) {
+    const l = (rep.sink || {}).latency_us;
+    if (l) lb.append(el("tr", {}, el("td", { class: "td", text: t("traffic.report.lat") }), ...["n", "p50", "p90", "p99", "max"].map((q) => el("td", { class: "td mono", text: q === "n" ? num(l.n) : num(l[q]) + " µs" }))));
+  } else if (rep) [["report.lat.announce", rep.latency_announce_ms], ["report.lat.withdraw", rep.latency_withdraw_ms]].forEach(([k, l]) => {
     if (!l) return;
     lb.append(el("tr", {}, el("td", { class: "td", text: t(k) }), ...["n", "p50", "p90", "p99", "max"].map((q) => el("td", { class: "td mono", text: q === "n" ? num(l.n) : ms(l[q]) }))));
   });
   const nb = $("repNodes"); nb.innerHTML = "";
-  if (rep) (rep.generator.nodes || []).forEach((n) => nb.append(el("tr", {}, el("td", { class: "td mono", text: n.node }), el("td", { class: "td mono", text: num(n.routers) }),
+  const nh = $("repNodesHead"); nh.innerHTML = "";
+  (traffic ? ["ui.node", "traffic.col.sent", "traffic.col.loss", "report.col.cpu95"] : ["ui.node", "report.col.routers", "report.col.cpu95", "report.col.rss"])
+    .forEach((k) => nh.append(el("th", { class: "th", text: t(k) })));
+  if (rep && traffic) {
+    (rep.per_node || []).forEach((n) => nb.append(el("tr", {}, el("td", { class: "td mono", text: n.node }),
+      el("td", { class: "td mono", text: `${num(n.sent)} · ${num(n.l2_mbps, 1)} Mbit/s` }),
+      el("td", { class: "td mono", text: n.loss_pct === null ? "—" : `${num(n.lost)} · ${num(n.loss_pct, 4)} %` }),
+      el("td", { class: "td mono", text: `${pct(n.cpu_p95)} · ${pct(n.cpu_core_max_p95)}` }))));
+    if (rep.sink) nb.append(el("tr", {}, el("td", { class: "td mono", text: rep.sink_node }), el("td", { class: "td", text: t("traffic.role.sink") }),
+      el("td", { class: "td mono", text: "—" }), el("td", { class: "td mono", text: `${pct(rep.sink.cpu_p95)} · ${pct(rep.sink.cpu_core_max_p95)}` })));
+  } else if (rep) (rep.generator.nodes || []).forEach((n) => nb.append(el("tr", {}, el("td", { class: "td mono", text: n.node }), el("td", { class: "td mono", text: num(n.routers) }),
     el("td", { class: "td mono", text: pct((rep.cpu_node_p95 || {})[n.node]) }), el("td", { class: "td mono", text: n.max_rss_mb ? num(n.max_rss_mb) + " MB" : "—" }))));
   // figures F1-F12 (drawn once per report and language)
   const key = r.id + ":" + lang() + ":" + (R.figs ? R.figs.t0_ms : "");
-  if (R.drawn !== key) {
+  if (R.drawn !== key && traffic) {
+    R.drawn = key;
+    const box = $("repFigs"); box.innerHTML = "";
+    if (rep && rep.series) {
+      const card = el("section", { class: "card" }, el("h2", { class: "h2", text: t("traffic.report.chart") }));
+      box.append(card); trafficChartInto(card, rep.series);
+      card.append(el("div", { class: "small", style: "display:flex;gap:14px" }, el("span", {}, el("span", { class: "dot", style: "background:#4F3FA8" }), " ", t("traffic.chart.tx")),
+        el("span", {}, el("span", { class: "dot", style: "background:#21B8CC" }), " ", t("traffic.chart.rx"))));
+    }
+    $("repFigNote").hidden = true;
+  } else if (R.drawn !== key) {
     R.drawn = key;
     renderFigures($("repFigs"), R.figs, R.ctx.phaseName);
     $("repFigNote").hidden = !!R.figs;

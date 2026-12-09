@@ -38,6 +38,11 @@ export function runFacts(r) {
   let verdict = "other";
   if (r.state === "done" && s.gate_ok === true) verdict = "pass";
   else if (r.state === "done" && s.gate_ok === false) verdict = "fail";
+  if (sc.run_type === "traffic") {   // P6c: traffic runs: senders -> sink, no routers
+    const tr = sc.traffic || {};
+    return { scheme, dur, verdict, traffic: true, dutLabel: t("traffic.history.label", { n: (tr.senders || []).length, sink: tr.next_hop || tr.sink || "—" }),
+      rate: s.rx_l2_mbps, loss: s.loss_pct };
+  }
   return { scheme, dutLabel, dur, verdict, routers: ro.total, prefixes: ro.prefixes, conv: s.initial_convergence_s, p99: s.latency_p99_ms };
 }
 
@@ -91,14 +96,16 @@ export function renderHistory() {
   if (!rows.length) body.append(el("tr", {}, el("td", { class: "td", colspan: String(COLS.length), style: "color:#6E6E87", text: H.loaded ? t("history.empty") : t("common.loading") })));
   rows.forEach(([r, f]) => {
     const key = [f.conv !== null && f.conv !== undefined ? t("history.key.conv", { s: num(f.conv, 1) }) : null,
-      f.p99 !== null && f.p99 !== undefined ? t("history.key.p99", { ms: num(f.p99) }) : null].filter(Boolean).join(" · ") || "—";
+      f.p99 !== null && f.p99 !== undefined ? t("history.key.p99", { ms: num(f.p99) }) : null,
+      f.rate !== null && f.rate !== undefined ? `${num(f.rate, 1)} Mbit/s L2` : null,
+      f.loss !== null && f.loss !== undefined ? t("history.key.loss", { pct: num(f.loss, 3) }) : null].filter(Boolean).join(" · ") || "—";
     const active = ACTIVE.includes(r.state);
     body.append(el("tr", {},
       el("td", { class: "td mono", style: "font-size:12px" }, el("span", { style: "display:flex;flex-direction:column" }, new Date(r.created_ms).toLocaleString(lang()), el("span", { class: "small", text: r.id }))),
       el("td", { class: "td", style: "white-space:normal;min-width:160px", text: f.scheme ? r.name.slice(f.scheme.length + 1) : r.name }),
       el("td", { class: "td" }, f.scheme ? el("a", { href: "#scheme", class: "small", text: t("history.type.scheme") + " " + f.scheme }) : t("history.type.single")),
       el("td", { class: "td", style: "white-space:normal", text: f.dutLabel }),
-      el("td", { class: "td mono", text: f.routers ? `${num(f.routers)} × ${num(f.prefixes)}` : "—" }),
+      el("td", { class: "td mono", text: f.routers ? `${num(f.routers)} × ${num(f.prefixes)}` : f.traffic ? t("traffic.phase") : "—" }),
       el("td", { class: "td mono", text: fmtDur(f.dur) }),
       el("td", { class: "td mono", text: key }),
       el("td", { class: "td" }, verdictCell(r, f)),

@@ -7,6 +7,7 @@ import { initHistory, loadHistory, renderHistory } from "./history.js";
 import { initReport, openReport, renderReport, renderCompareIfOpen } from "./report.js";
 import { initDutLogs, openDutLogs, renderDutLogs } from "./dutlogs.js";
 import { initSettings, loadSettings, renderNodes as renderNodeTable } from "./settings.js";
+import { initTraffic, renderTrafficLive, isTraffic, loadTrafficScenario, startTraffic } from "./traffic.js";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -113,6 +114,7 @@ function route() {
   if (tab === "history") loadHistory();
   if (tab === "reports") openReport(arg || null);
   if (tab === "logs") openDutLogs(arg || null);
+  if (tab === "traffic") renderTrafficLive();
 }
 
 function stateWord(st) {
@@ -149,7 +151,8 @@ function renderStrip() {
     } else if (r.state === "failed") { text = t("ui.strip.failed", { error: r.error || "" }); box.classList.add("err"); closable = true; }
     else if (r.state === "stopped") { text = t("ui.strip.stopped"); box.classList.add("stopped"); closable = true; }
     if (RUN_ACTIVE.includes(r.state)) S.stripRun = r.id;
-    if (location.hash && location.hash !== "#benchmark" && RUN_ACTIVE.includes(r.state)) links.push([t("ui.strip.live"), "#benchmark"]);
+    const liveTab = isTraffic(r) ? "#traffic" : "#benchmark";
+    if ((location.hash || "#benchmark") !== liveTab && RUN_ACTIVE.includes(r.state)) links.push([t("ui.strip.live"), liveTab]);
   }
   if (schemeActive()) {
     const d = schemeDoc(), c = d.current;
@@ -387,7 +390,44 @@ async function dutButton(action) {
 }
 
 // ------------------------------------------------------------------ routers
+// R1: routers per node, set by hand (the DUT's own node gets none, PR 1)
+function dutNode() { const ip = $("dutIp").value.trim(); const n = S.cluster.find((x) => x.traffic_ip === ip); return n ? n.node : null; }
+function perNodeCounts() {
+  if (!$("rPerNodeOn").checked) return null;
+  const out = {};
+  $$("#rPerNode input").forEach((i) => { const v = Math.max(0, Math.floor(Number(i.value) || 0)); if (v) out[i.dataset.node] = v; });
+  return out;
+}
+function renderPerNode(fill) {
+  const on = $("rPerNodeOn").checked, box = $("rPerNode");
+  box.hidden = !on; $("rTotal").disabled = on || runActive();
+  if (!on) { splitLine(); return; }
+  const dn = dutNode();
+  const names = S.cluster.length ? S.cluster.map((n) => n.node) : ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05", "CMNODE06"];
+  if (box.children.length !== names.length) {
+    box.innerHTML = "";
+    names.forEach((n) => {
+      const inp = el("input", { class: "inp mono", inputmode: "numeric", "data-node": n, id: "rpn-" + n });
+      inp.addEventListener("input", () => renderPerNode(false));
+      box.append(el("div", { class: "field" }, el("label", { class: "lbl mono", for: "rpn-" + n, text: n }), inp));
+    });
+  }
+  if (fill) {   // start from the automatic split of the current total
+    const total = Math.max(1, +$("rTotal").value || 0);
+    const nodes = names.filter((n) => n !== dn).map((n, i) => [n, n === names[0] ? 0.7 : 1]);
+    const w = nodes.reduce((a, n) => a + n[1], 0), raw = nodes.map((n) => total * n[1] / w), out = raw.map(Math.floor);
+    raw.map((r, i) => [r - out[i], i]).sort((a, b) => b[0] - a[0]).slice(0, total - out.reduce((a, b) => a + b, 0)).forEach(([, i]) => out[i]++);
+    const by = Object.fromEntries(nodes.map((n, i) => [n[0], out[i]]));
+    $$("#rPerNode input").forEach((i) => { i.value = by[i.dataset.node] || 0; });
+  }
+  $$("#rPerNode input").forEach((i) => { const isDut = i.dataset.node === dn; i.disabled = isDut || runActive(); if (isDut) i.value = 0; i.title = isDut ? t("routers.per_node.dut") : ""; });
+  const c = perNodeCounts(), sum = Object.values(c).reduce((a, b) => a + b, 0);
+  $("rTotal").value = sum;
+  $("rSplit").textContent = t("routers.per_node.sum", { n: num(sum) }) + (dn ? " · " + t("routers.per_node.dut_line", { node: dn }) : "");
+}
+
 function splitLine() {
+  if ($("rPerNodeOn").checked) return;
   const total = Math.max(1, +$("rTotal").value || 0);
   const nodes = S.cluster.length ? S.cluster.map((n, i) => [n.node, i === 0 ? 0.7 : 1]) : [];
   if (!nodes.length) { $("rSplit").textContent = ""; return; }
@@ -433,6 +473,8 @@ function loadScenario(sc, name) {
   S.mraiMode = d.mrai === null || d.mrai === undefined ? "default" : d.mrai === 0 ? "0" : "custom";
   if (S.mraiMode === "custom") $("mraiCustom").value = d.mrai;
   const r = sc.routers || {};
+  $("rPerNodeOn").checked = !!r.per_node; renderPerNode(false);
+  if (r.per_node) $$("#rPerNode input").forEach((i) => { i.value = r.per_node[i.dataset.node] || 0; });
   setv("rTotal", r.total); setv("rPrefixes", r.prefixes); setv("rPerUpd", r.per_update); setv("seed", r.seed); setv("rHold", r.hold_time);
   $("runName").value = name || sc.name || "";
   S.phases = JSON.parse(JSON.stringify(sc.phases || [])); S.sel = 0; S.preset = "custom";
@@ -449,7 +491,7 @@ function pickPreset(key) {
 function phaseName(p) {
   return t({ establish: "scenario.phase.establish", announce: "scenario.phase.initial_load", steady: "scenario.phase.steady",
     churn: p.step ? "scenario.phase.churn_stepped" : "scenario.phase.churn", flap: "scenario.phase.flap", withdraw: "ui.phase.withdraw",
-    teardown: "scenario.phase.teardown" }[p.type] || p.type);
+    teardown: "scenario.phase.teardown", traffic: "traffic.phase" }[p.type] || p.type);
 }
 function phaseSub(p) {
   if (p.type === "establish") return p.per_s ? `${num(p.per_s)}/s` : t("scenario.all_at_once");
@@ -526,6 +568,7 @@ function delPhase() { if (S.phases.length > 1) { S.phases.splice(S.sel, 1); S.se
 
 // ------------------------------------------------------------------ runs
 async function start() {
+  if ((location.hash || "").startsWith("#traffic")) { await startTraffic(); return; }   // the top bar's Start on the Traffic tab
   let pw = null;
   if ($("configure").checked && needPassword()) {
     pw = cachedPw() || await askPassword(t("ui.start.go"));
@@ -536,7 +579,7 @@ async function start() {
   try {
     const scenario = {
       name: $("runName").value.trim() || "run", dut: dutSpec(pw, $("enable").value || null),
-      routers: { total: intOr("rTotal", 60), prefixes: intOr("rPrefixes", 10000), per_update: intOr("rPerUpd", 0), seed: intOr("seed", 1), hold_time: intOr("rHold", 90) },
+      routers: { total: intOr("rTotal", 60), prefixes: intOr("rPrefixes", 10000), per_update: intOr("rPerUpd", 0), seed: intOr("seed", 1), hold_time: intOr("rHold", 90), per_node: perNodeCounts() },
       phases: S.phases,
     };
     const r = await post("/api/runs", { scenario });
@@ -557,7 +600,7 @@ async function stop() { if (schemeActive()) { await stopScheme(); return; } if (
 
 async function loadRun(id) {
   const r = await get(`/api/runs/${id}`);
-  S.run = r; S.runPhases = (r.scenario && r.scenario.phases) || [];
+  S.run = r; S.runPhases = isTraffic(r) ? [{ type: "traffic" }] : (r.scenario && r.scenario.phases) || [];
   S.events = (r.events || []).slice(-200);
   S.phaseAt = Object.fromEntries((r.phases || []).map((p) => [p.idx, p]));
   try { S.ticks = (await get(`/api/runs/${id}/ticks`)).map((x) => x.data || x); } catch (e) { S.ticks = []; }
@@ -565,6 +608,7 @@ async function loadRun(id) {
   await loadRouters();
 }
 async function loadRouters() {
+  if (isTraffic(S.run)) { S.routers = []; return; }
   if (!S.run || ["created", "preparing"].includes(S.run.state)) return;   // routers.json is written while preparing
   try { S.routers = await get(`/api/runs/${S.run.id}/files/routers.json`); } catch (e) { S.routers = []; }
 }
@@ -587,6 +631,13 @@ function connectWs() {
 async function onMessage(m) {
   if (m.type === "tick") {
     if (!S.run || m.run !== S.run.id) { await loadRun(m.run); }
+    if (m.run_type === "traffic") {   // P6c: the Traffic tab's live view (M7); the rail and badge follow it too
+      S.ticks.push(m); if (S.ticks.length > 7200) S.ticks.shift();
+      S.lastTick = m; S.lastTickAt = Date.now();
+      if (S.run && RUN_ACTIVE.includes(S.run.state)) S.run.state = m.state;
+      renderTrafficLive(); renderRail(m.nodes || []); renderBadge();
+      return;
+    }
     S.ticks.push(m); if (S.ticks.length > 7200) S.ticks.shift();
     S.lastTick = m; S.lastTickAt = Date.now();
     (m.routers || []).forEach(([name, node, state, held]) => { S.routerState[name] = { state, held }; });
@@ -730,17 +781,23 @@ async function idleHealth() {
 }
 
 // ------------------------------------------------------------------ wiring
-function renderAll() { renderDut(); renderScenario(); renderRouters(); renderLive(); renderBadge(); renderNodes(); renderScheme(); renderHistory(); renderReport(); renderCompareIfOpen(); renderDutLogs(); }
+function renderAll() { renderTrafficLive(); renderDut(); renderScenario(); renderRouters(); renderLive(); renderBadge(); renderNodes(); renderScheme(); renderHistory(); renderReport(); renderCompareIfOpen(); renderDutLogs(); }
 
 function wire() {
   window.addEventListener("hashchange", () => { route(); renderStrip(); });
   initScheme({ runActive: () => runActive(), changed: () => renderBadge() });
   initHistory({ duts: () => S.duts, rerun: (r) => {
+    if (isTraffic(r)) {
+      loadTrafficScenario(r.scenario); location.hash = "#traffic";
+      addEvent({ t_ms: Date.now(), kind: "run", severity: "info", text: t("history.rerun.done", { id: r.id }) });
+      return;
+    }
     loadScenario(r.scenario, r.name);
     location.hash = "#benchmark";
     addEvent({ t_ms: Date.now(), kind: "run", severity: "info", text: t("history.rerun.done", { id: r.id }) });
   } });
   initReport({ phaseName: (p) => phaseName(p) });
+  initTraffic({ S, loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() });
   initDutLogs({ phaseName: (p) => phaseName(p) });
   initSettings({ busy: () => runActive() || schemeActive() });
   $("device").addEventListener("change", (e) => pickDevice(e.target.value));
@@ -749,6 +806,8 @@ function wire() {
   $("auth").addEventListener("change", renderDut);
   $("mrai").addEventListener("change", (e) => { S.mraiMode = e.target.value; renderDut(); });
   $("rTotal").addEventListener("input", splitLine);
+  $("rPerNodeOn").addEventListener("change", () => renderPerNode(true));
+  $("dutIp").addEventListener("input", () => renderPerNode(false));
   $("preset").addEventListener("change", (e) => { if (e.target.value !== "custom") { pickPreset(e.target.value); renderScenario(); } });
   $("addPhase").addEventListener("click", addPhase);
   $("delPhase").addEventListener("click", delPhase);

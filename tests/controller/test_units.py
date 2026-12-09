@@ -166,3 +166,80 @@ def test_dut_node_gets_no_routers(tmp_path):
     assert sum(meta["router_counts"].values()) == 60
     assert not meta["router_counts"].get("CMNODE06")
     assert all(r["node"] != "CMNODE06" for r in meta["routers"])
+
+
+# ---- P6c: traffic runs and per-node router counts
+def _cfg():
+    from tgen_controller.settings import Node, Settings
+    nodes = [Node(f"CMNODE0{i}", f"192.168.100.1{i}", f"10.100.0.1{i}", f"127.0.0.1:77{i:02d}", 0.7 if i == 1 else 1.0)
+             for i in range(1, 7)]
+    return Settings(config_path=Path("/nonexistent"), data_dir=Path("/tmp"), password_hash="", secret=b"x" * 32,
+                    nodes=nodes, agent_token="t" * 20)
+
+
+def test_traffic_scenario_needs_traffic_block():
+    with pytest.raises(ValidationError):
+        Scenario.model_validate({"run_type": "traffic"})
+    sc = Scenario.model_validate({"run_type": "traffic", "traffic": {}})
+    assert sc.traffic.sink == "CMNODE06" and sc.traffic.rate_mbps == 190 and sc.phases == []
+
+
+@pytest.mark.parametrize("bad", [
+    {"rate_kpps": 10},                                  # both rates
+    {"mix": [50, 40, 5]},                               # not 100
+    {"sink": "CMNODE02"},                               # sender and sink
+    {"sink": None},                                     # no sink and no next hop
+    {"dscp": 64}, {"ttl": 0}, {"dports": []},
+])
+def test_traffic_validation(bad):
+    with pytest.raises(ValidationError):
+        Scenario.model_validate({"run_type": "traffic", "traffic": bad})
+
+
+def test_traffic_split_and_safety_checks():
+    from tgen_controller.scenario import Traffic
+    from tgen_controller.traffic import check_traffic, sender_jobs, split_rate
+    cfg = _cfg()
+    sh = split_rate(992, ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05"], {n.name: n.weight for n in cfg.nodes})
+    assert round(sh["CMNODE01"], 1) == round(992 * 0.7 / 4.7, 1) and abs(sum(sh.values()) - 992) < 1e-6
+    lim = {"max_rate_mbps": 1000.0}
+    check_traffic(Traffic(rate_mbps=992), cfg, lim)
+    for bad, msg in [(Traffic(sink="CMNODE01", senders=["CMNODE02"]), "controller"),
+                     (Traffic(dst="10.100.0.0/25"), "lab subnets"),
+                     (Traffic(next_hop="192.168.1.1"), "test network"),
+                     (Traffic(rate_mbps=990, senders=["CMNODE02"]), "cap")]:
+        with pytest.raises(ValueError, match=msg):
+            check_traffic(bad, cfg, lim)
+    jobs = sender_jobs("r-1", Traffic(rate_mbps=200, senders=["CMNODE01", "CMNODE02"], split="equal"), cfg, "10.100.0.16", None)
+    assert jobs["CMNODE01"]["send"]["rate_l1_bps"] == 100e6 and jobs["CMNODE02"]["node"] == 2
+    assert jobs["CMNODE01"]["send"]["seed"] != jobs["CMNODE02"]["send"]["seed"]
+
+
+def test_traffic_report_gate(tmp_path):
+    import json
+    from tgen_controller.traffic import traffic_report
+    tr = {"rate_mbps": 992, "size": "imix", "duration_s": 700, "ramp_up_s": 5, "senders": ["CMNODE02"], "sink": "CMNODE06"}
+    (tmp_path / "meta.json").write_text(json.dumps({"run_id": "r-1", "traffic": tr, "sink": "CMNODE06", "next_hop": "10.100.0.16",
+                                                    "rates": {"CMNODE02": [992, None]}}))
+    series = [{"t": t, "l2_mbps": 0 if t < 5 else 941.0, "pps": 1} for t in range(0, 701)]
+    (tmp_path / "traffic-send-CMNODE02.json").write_text(json.dumps({"node": 2, "frames": 1_000_000, "l2_mbps": 940, "l1_mbps": 992,
+                                                                     "cpu_p95": 20, "series": series}))
+    (tmp_path / "traffic-sink-CMNODE06.json").write_text(json.dumps({"frames": 999_995, "per_node": {"2": {"frames": 999_995}},
+                                                                     "latency_us": {"p99": 900}, "cpu_p95": 30, "series": series,
+                                                                     "reordered": 0, "ring_drops": 0}))
+    rep = traffic_report(tmp_path, {}, "done")
+    g = {x["name"]: x["passed"] for x in rep["gate"]}
+    assert g == {"AC2 throughput": True, "AC2 loss": True, "AC3 node CPU": True}
+    assert rep["totals"]["lost"] == 5 and rep["totals"]["rx_l2_mbps_best_10min"] == 941.0
+
+
+def test_routers_per_node():
+    from tgen_controller.engine import make_plan
+    sc = Scenario.model_validate({"dut": DUT, "phases": PRESETS["quick_check"]["phases"],
+                                  "routers": {"per_node": {"CMNODE01": 2, "CMNODE03": 5, "CMNODE05": 0}, "prefixes": 10}})
+    assert sc.routers.total == 7
+    plans, meta = make_plan(_cfg(), sc, "r-1", "10.100.0.16", 65000, "route_server", {})
+    assert meta["router_counts"] == {"CMNODE01": 2, "CMNODE02": 0, "CMNODE03": 5, "CMNODE04": 0, "CMNODE05": 0}
+    bad = Scenario.model_validate({"dut": DUT, "phases": PRESETS["quick_check"]["phases"], "routers": {"per_node": {"CMNODE06": 3}}})
+    with pytest.raises(ValueError, match="not a router node"):
+        make_plan(_cfg(), bad, "r-1", "10.100.0.16", 65000, "route_server", {})

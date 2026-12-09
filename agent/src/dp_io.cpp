@@ -122,13 +122,25 @@ void Sender::start(std::int64_t at_ns) {
   t_end_ns_ = t0_ns_ + static_cast<std::int64_t>(cfg_.duration_s * 1e9);
   live_ = static_cast<int>(workers_.size());
   for (auto& w : workers_) {
-    threads_.emplace_back([this, wp = w.get()] { loop(*wp); live_--; });
+    threads_.emplace_back([this, wp = w.get()] {
+      try {
+        loop(*wp);
+      } catch (const std::exception& e) {   // a TX error ends this thread, not the process (serve mode)
+        std::lock_guard lk(err_m_);
+        if (error_.empty()) error_ = e.what();
+      }
+      live_--;
+    });
     pin(threads_.back(), w->core);
   }
 }
 
 void Sender::stop() { stop_ = true; }
 bool Sender::running() const { return live_ > 0; }
+std::string Sender::error() const {
+  std::lock_guard lk(err_m_);
+  return error_;
+}
 void Sender::join() {
   for (auto& t : threads_)
     if (t.joinable()) t.join();

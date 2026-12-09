@@ -148,6 +148,8 @@
 <div class="field"><label class="lbl" for="rHold" data-t="ui.routers.hold">Hold time (s)</label><input id="rHold" class="inp mono" inputmode="numeric" value="90"></div>
 </div>
 <p class="small" style="margin:0" id="rSplit"></p>
+<label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:500"><input id="rPerNodeOn" type="checkbox" style="accent-color:#4F3FA8;width:18px;height:18px;margin:0"><span data-t="routers.per_node.set">Set routers per node</span> <span class="tip" data-t-title="routers.per_node.tip">i</span></label>
+<div id="rPerNode" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px" hidden></div>
 <div class="tbl-box" id="routersBox">
 <table><thead><tr><th class="th" data-t="routers.col.router">Router</th><th class="th" data-t="routers.col.node">Node</th><th class="th" data-t="routers.col.asn">ASN</th><th class="th" data-t="routers.col.peer_ip">Peer IP</th><th class="th" data-t="routers.col.prefixes">Prefixes</th><th class="th" data-t="routers.col.session">Session</th></tr></thead>
 <tbody id="routersBody"></tbody></table>
@@ -286,7 +288,64 @@
 <div class="small" id="kneeLegend" style="display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center"></div>
 </section>
 </main>
-<main class="wrap" data-view="traffic" hidden><div class="card" style="flex:1 1 auto"><p style="margin:0" data-coming="P6"></p></div></main>
+<main class="wrap" data-view="traffic" hidden>
+<section style="flex:999 1 540px;min-width:0;display:flex;flex-direction:column;gap:20px" data-t-aria="traffic.title">
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+<div class="field" style="flex:1 1 220px"><label class="lbl" for="trName" data-t="g.run_name">Run name</label><input id="trName" class="inp" value="traffic"></div>
+<div class="field" style="flex:1 1 260px"><label class="lbl" for="trPreset" data-t="traffic.preset">Preset</label><select id="trPreset" class="inp"></select></div>
+</div>
+<div class="card">
+<h2 class="h2" data-t="traffic.title">Data-plane traffic</h2>
+<p class="small" style="margin:0;line-height:1.5" data-t="traffic.sub"></p>
+<div class="grid4">
+<div class="field" style="grid-column:span 2"><span class="lbl" data-t="traffic.senders">Senders</span><div id="trSenders" style="display:flex;flex-wrap:wrap;gap:6px 14px;min-height:36px;align-items:center"></div></div>
+<div class="field"><label class="lbl" for="trSink" data-t="settings.sink">Sink node</label><select id="trSink" class="inp"></select></div>
+<div class="field"><label class="lbl" for="trNextHop"><span data-t="traffic.next_hop">Next-hop IP</span> <span class="tip" data-t-title="traffic.next_hop.tip">i</span></label><input id="trNextHop" class="inp mono"></div>
+</div>
+<div class="grid4">
+<div class="field"><label class="lbl" for="trRate" data-t="traffic.rate">Total target rate</label><div style="display:flex;gap:6px"><input id="trRate" class="inp mono" inputmode="decimal" value="190"><select id="trUnit" class="inp" style="width:auto;min-width:110px;flex:none"><option value="mbps" data-t="traffic.unit.mbps"></option><option value="kpps" data-t="unit.kpps"></option></select></div></div>
+<div class="field"><label class="lbl" for="trSplit" data-t="traffic.split">Rate split</label><select id="trSplit" class="inp"><option value="weighted" data-t="traffic.split.weighted"></option><option value="equal" data-t="traffic.split.equal"></option></select></div>
+<div class="field"><label class="lbl" for="trDur" data-t="traffic.duration_ramp">Duration / ramp-up (s)</label><div style="display:flex;gap:6px"><input id="trDur" class="inp mono" inputmode="numeric" value="60"><input id="trRamp" class="inp mono" inputmode="numeric" value="5" data-t-aria="traffic.ramp"></div></div>
+<div class="field"><label class="lbl" for="trShape" data-t="traffic.shape">Traffic shape</label><div style="display:flex;gap:6px"><select id="trShape" class="inp"><option value="constant" data-t="traffic.shape.constant"></option><option value="onoff" data-t="traffic.shape.onoff"></option><option value="ramp" data-t="traffic.shape.ramp"></option></select><input id="trShapeArg" class="inp mono" hidden></div></div>
+</div>
+<p class="small mono" id="trSplitLine" style="margin:0"></p>
+<div class="grid4">
+<div class="field"><label class="lbl" for="trSize" data-t="traffic.size">Packet size</label><div style="display:flex;gap:6px"><select id="trSize" class="inp"><option value="imix" data-t="traffic.size.imix"></option><option value="fixed" data-t="traffic.size.fixed"></option><option value="range" data-t="traffic.size.range"></option></select><input id="trSizeArg" class="inp mono" hidden></div></div>
+<div class="field"><label class="lbl" for="trTcp" data-t="traffic.mix">Protocol mix TCP / UDP / ICMP %</label><div style="display:flex;gap:6px"><input id="trTcp" class="inp mono" inputmode="numeric" value="60" aria-label="TCP %"><input id="trUdp" class="inp mono" inputmode="numeric" value="35" aria-label="UDP %"><input id="trIcmp" class="inp mono" inputmode="numeric" value="5" aria-label="ICMP %"></div></div>
+<div class="field"><label class="lbl" for="trFlows"><span data-t="traffic.flows_n">Flows per node</span> <span class="tip" data-t-title="traffic.flows.tip">i</span></label><input id="trFlows" class="inp mono" inputmode="numeric" value="10000"></div>
+<div class="field"><label class="lbl" for="trAddr" data-t="traffic.addr_sel">Address selection</label><select id="trAddr" class="inp"><option value="random" data-t="traffic.addr_sel.random"></option><option value="seq" data-t="traffic.addr_sel.sequential"></option></select></div>
+</div>
+<div class="grid4">
+<div class="field" style="grid-column:span 2"><label class="lbl" for="trSrc"><span data-t="traffic.subnets">Source / destination subnets</span> <span class="tip" data-t-title="traffic.subnets.tip">i</span></label><div style="display:flex;gap:6px"><input id="trSrc" class="inp mono" value="198.18.0.0/16"><input id="trDst" class="inp mono" value="198.19.0.0/16" data-t-aria="traffic.dst"></div></div>
+<div class="field" style="grid-column:span 2"><label class="lbl" for="trSport" data-t="traffic.ports">Ports (source range · destination list)</label><div style="display:flex;gap:6px"><input id="trSport" class="inp mono" value="1024-65535"><input id="trDports" class="inp mono" value="80,443,53" data-t-aria="traffic.dports"></div></div>
+</div>
+<div class="grid4">
+<div class="field"><label class="lbl" for="trFlags" data-t="traffic.tcp_flags">TCP flags profile</label><select id="trFlags" class="inp"><option value="ack">ACK + data</option><option value="syn">SYN</option><option value="synack">SYN-ACK</option><option value="rst">RST</option><option value="fin">FIN</option></select></div>
+<div class="field"><label class="lbl" for="trDscp"><span data-t="traffic.dscp_ttl">DSCP · TTL</span> <span class="tip" data-t-title="traffic.dscp_ttl.tip">i</span></label><div style="display:flex;gap:6px"><input id="trDscp" class="inp mono" inputmode="numeric" value="0" aria-label="DSCP"><input id="trTtl" class="inp mono" inputmode="numeric" value="64" aria-label="TTL"></div></div>
+<div class="field"><label class="lbl" for="trPayload" data-t="traffic.payload">Payload</label><select id="trPayload" class="inp"><option value="zeros" data-t="traffic.payload.zeros"></option><option value="random" data-t="traffic.payload.random"></option><option value="inc" data-t="traffic.payload.incrementing"></option></select></div>
+<div class="field"><label class="lbl" for="trThreads" data-t="traffic.threads">TX threads per sender · sink threads</label><div style="display:flex;gap:6px"><input id="trThreads" class="inp mono" inputmode="numeric" value="1" aria-label="TX"><input id="trSinkThreads" class="inp mono" inputmode="numeric" value="3" aria-label="RX"></div></div>
+</div>
+<label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:500"><input id="trMarker" type="checkbox" checked style="accent-color:#4F3FA8;width:18px;height:18px;margin:0"><span data-t="traffic.marker">Marker (loss/latency at the sink)</span></label>
+<p class="small" id="trWarn" style="margin:0;color:#B7791F" role="status"></p>
+</div>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" type="button" id="trStart" data-t="run.start">Start</button><button class="btn" type="button" id="trStop" data-t="run.stop">Stop</button><span class="small bad" id="trErr" role="alert"></span></div>
+</section>
+<section style="flex:1 1 460px;min-width:0;display:flex;flex-direction:column;gap:16px" data-t-aria="live.data_plane">
+<div class="card">
+<div class="row-sb"><h2 class="h2" data-t="live.data_plane">Data plane</h2><span class="small mono" id="trRunLine"></span></div>
+<div class="grid4" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+<div class="field"><span class="lbl" data-t="traffic.k.tx">Sent (L2)</span><b class="mono" id="trKTx" style="font-size:20px">—</b><span class="small" id="trKTxSub"></span></div>
+<div class="field"><span class="lbl" data-t="traffic.k.rx">Received (L2)</span><b class="mono" id="trKRx" style="font-size:20px">—</b><span class="small" id="trKRxSub"></span></div>
+<div class="field"><span class="lbl"><span data-t="traffic.k.loss">Loss</span> <span class="tip" data-t-title="traffic.k.loss.tip">i</span></span><b class="mono" id="trKLoss" style="font-size:20px">—</b><span class="small" id="trKLossSub"></span></div>
+<div class="field"><span class="lbl" data-t="traffic.k.time">Time</span><b class="mono" id="trKTime" style="font-size:20px">—</b><span class="small" id="trKTimeSub"></span></div>
+</div>
+<svg id="trChart" viewBox="0 0 600 180" style="width:100%;height:auto" role="img" data-t-aria="traffic.chart"></svg>
+<div class="small" style="display:flex;gap:14px"><span><span class="dot" style="background:#4F3FA8"></span> <span data-t="traffic.chart.tx"></span></span><span><span class="dot" style="background:#21B8CC"></span> <span data-t="traffic.chart.rx"></span></span></div>
+<div class="tbl-box"><table><thead><tr><th class="th" data-t="ui.node"></th><th class="th" data-t="traffic.col.role"></th><th class="th">Mbit/s L2</th><th class="th">kpps</th><th class="th">CPU</th><th class="th" data-t="traffic.col.core"></th></tr></thead><tbody id="trNodes"></tbody></table></div>
+<p class="small" id="trDone" style="margin:0"></p>
+</div>
+</section>
+</main>
 <main class="wrap col" data-view="reports" hidden>
 <div id="repEmpty" class="card" hidden><p style="margin:0" data-t="report.none"></p><p style="margin:0"><a href="#history" data-t="report.go_history"></a></p></div>
 <div id="repPage" style="display:flex;flex-direction:column;gap:20px" hidden>
@@ -318,14 +377,14 @@
 <section class="card" style="flex:1 1 460px" aria-labelledby="repLh"><h2 class="h2" id="repLh" data-t="report.latency"></h2>
 <div class="tbl-box"><table><thead><tr><th class="th"></th><th class="th">n</th><th class="th">p50</th><th class="th">p90</th><th class="th">p99</th><th class="th">max</th></tr></thead><tbody id="repLat"></tbody></table></div>
 <h3 class="lbl" style="margin:6px 0 0" data-t="report.nodes"></h3>
-<div class="tbl-box"><table><thead><tr><th class="th" data-t="ui.node"></th><th class="th" data-t="report.col.routers"></th><th class="th" data-t="report.col.cpu95"></th><th class="th" data-t="report.col.rss"></th></tr></thead><tbody id="repNodes"></tbody></table></div></section>
+<div class="tbl-box"><table><thead><tr id="repNodesHead"><th class="th" data-t="ui.node"></th><th class="th" data-t="report.col.routers"></th><th class="th" data-t="report.col.cpu95"></th><th class="th" data-t="report.col.rss"></th></tr></thead><tbody id="repNodes"></tbody></table></div></section>
 </div>
 <p class="small" id="repFigNote" style="margin:0" hidden></p>
 <div id="repFigs" class="figgrid"></div>
 <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
 <section class="card" style="flex:1 1 460px" aria-labelledby="repPh"><h2 class="h2" id="repPh" data-t="report.phases"></h2>
 <div class="tbl-box"><table><thead><tr><th class="th">#</th><th class="th" data-t="report.col.phase"></th><th class="th" data-t="report.col.start"></th><th class="th" data-t="report.col.duration"></th><th class="th" data-t="report.col.params"></th></tr></thead><tbody id="repPhases"></tbody></table></div>
-<h3 class="lbl" style="margin:6px 0 0" data-t="report.dut"></h3>
+<h3 class="lbl" style="margin:6px 0 0" data-t="report.dut" id="repDutH"></h3>
 <div class="tbl-box"><table><tbody id="repDut"></tbody></table></div></section>
 <section class="card" style="flex:1 1 460px" aria-labelledby="repEh"><h2 class="h2" id="repEh" data-t="live.events"></h2><ul class="events" id="repEvents"></ul>
 <h3 class="lbl" style="margin:6px 0 0" data-t="report.files"></h3><div id="repFiles" class="small" style="display:flex;flex-wrap:wrap;gap:4px 12px"></div></section>

@@ -938,3 +938,71 @@ fig.f10s.in,label,port in,порт улаз
 fig.f10s.out,label,port out,порт излаз
 fig.f10s.upd,label,updates/s received,примљено ажурирања/s
 dl.log_starts,text,"The DUT log begins {s} s after the run started, so the session‑up lines are missing: the device's log buffer is probably too small (Cisco: logging buffered 1000000 informational).","Лог DUT‑а почиње {s} s после почетка теста, па редови успостављања сесија недостају: бафер лога на уређају је вероватно премали (Cisco: logging buffered 1000000 informational)."
+history.key.loss,text,loss {pct} %,губитак {pct} %
+routers.per_node.set,label,Set routers per node,Задај број рутера по чвору
+routers.per_node.tip,tooltip,Choose how many routers each node runs. The total becomes their sum. The node that is the DUT itself gets none.,Изаберите колико рутера ради на сваком чвору. Укупан број је њихов збир. Чвор који је сам DUT не добија ниједан.
+routers.per_node.sum,text,{n} routers in total,Укупно {n} рутера
+routers.per_node.dut,tooltip,"This node is the DUT, so it runs no routers","Овај чвор је DUT, па на њему нема рутера"
+routers.per_node.dut_line,text,{node} is the DUT and runs no routers,{node} је DUT и на њему нема рутера
+traffic.sub,text,"Crafted TCP, UDP and ICMP frames from the sender nodes to a sink. The sink counts every marked frame, so loss and latency are measured end to end.","Направљени TCP, UDP и ICMP оквири са чворова пошиљалаца ка пријемнику. Пријемник броји сваки означени оквир, па се губици и кашњење мере с краја на крај."
+traffic.preset,label,Preset,Предложак
+traffic.preset.custom,option,Custom,Прилагођено
+traffic.preset.smoke,option,"Smoke test: 190 Mbit/s, 60 s","Брза провера: 190 Mbit/s, 60 s"
+traffic.preset.ac2_imix,option,"AC2 IMIX: 992 Mbit/s L1, 11 min","AC2 IMIX: 992 Mbit/s L1, 11 мин"
+traffic.preset.ac2_1518,option,"AC2 1518 B: 955 Mbit/s L1, 11 min","AC2 1518 B: 955 Mbit/s L1, 11 мин"
+traffic.preset.small_64,option,Small packets: 64 B at 300 kpps,Мали пакети: 64 B при 300 kpps
+traffic.senders,label,Senders,Пошиљаоци
+traffic.next_hop.tip,tooltip,Where the senders send their frames. Empty means straight to the sink node. Give the DUT's address to send through the DUT.,Куда пошиљаоци шаљу оквире. Празно значи директно ка чвору пријемнику. Унесите адресу DUT‑а да би саобраћај ишао кроз DUT.
+traffic.next_hop.sink,text,the sink ({node}),пријемник ({node})
+traffic.unit.mbps,option,Mbit/s (L1),Mbit/s (L1)
+traffic.ramp,aria,Ramp-up (s),Постепено повећање (s)
+traffic.shape.constant,option,Constant,Сталан
+traffic.shape.onoff,option,On / off,Укључено / искључено
+traffic.shape.ramp,option,Ramp,Рампа
+traffic.shape.onoff.tip,tooltip,"On and off times in ms, e.g. 100/100","Време укључено и искључено у ms, нпр. 100/100"
+traffic.shape.ramp.tip,tooltip,"Start % to end % over seconds, e.g. 10%-100%/60","Почетни % до крајњег % током секунди, нпр. 10%-100%/60"
+traffic.split.line,text,Per node: {split} {unit},По чвору: {split} {unit}
+traffic.l2_estimate,text,about {l2} Mbit/s L2 with IMIX,око {l2} Mbit/s L2 са IMIX‑ом
+traffic.no_senders,text,Choose at least one sender,Изаберите бар једног пошиљаоца
+traffic.flows_n,label,Flows per node,Токова по чвору
+traffic.flows.tip,tooltip,Each flow is one address and port combination. Few flows can load a single queue or core in the DUT; very many can overflow its caches.,Сваки ток је једна комбинација адреса и портова. Мало токова може да оптерети један ред или језгро у DUT‑у; веома много може да препуни његове кешеве.
+traffic.subnets.tip,tooltip,"Destination: one or more subnets, separated by commas. They must not overlap the lab networks 192.168.100.0/24 and 10.100.0.0/24.","Одредиште: једна или више подмрежа, раздвојених зарезом. Не смеју да се преклапају са лабораторијским мрежама 192.168.100.0/24 и 10.100.0.0/24."
+traffic.dst,aria,Destination subnets,Одредишне подмреже
+traffic.dports,aria,Destination ports,Одредишни портови
+traffic.dscp_ttl.tip,tooltip,"DSCP picks the DUT's QoS queue. TTL 1 makes a router answer every packet itself, which loads its CPU.","DSCP бира QoS ред у DUT‑у. TTL 1 тера рутер да сам одговори на сваки пакет, што оптерећује његов CPU."
+traffic.threads,label,TX threads per sender · sink threads,TX нити по пошиљаоцу · нити пријемника
+traffic.warn.ttl,text,TTL 1 makes the DUT handle every packet on its CPU; use it only as a deliberate stress test.,TTL 1 тера DUT да сваки пакет обради на CPU‑у; користите га само као намерни тест оптерећења.
+traffic.warn.cap,text,One node would send more than 980 Mbit/s (link minus the 20 Mbit/s reserve); add senders or lower the rate.,Један чвор би слао више од 980 Mbit/s (линк мање резерва од 20 Mbit/s); додајте пошиљаоце или смањите брзину.
+traffic.warn.icmp,text,"Routers often rate-limit ICMP, so a high ICMP share can look like loss.","Рутери често ограничавају ICMP, па велики удео ICMP‑а може да изгледа као губитак."
+traffic.warn.marker,text,Without the marker the sink cannot measure loss per flow or latency.,Без маркера пријемник не може да мери губитке по току ни кашњење.
+traffic.k.tx,label,Sent (L2 Mbit/s),Послато (L2 Mbit/s)
+traffic.k.rx,label,Received (L2 Mbit/s),Примљено (L2 Mbit/s)
+traffic.k.loss,label,Loss,Губитак
+traffic.k.loss.tip,tooltip,Live: frames sent up to the previous second that the sink has not received. The report gives the exact count per node.,Уживо: оквири послати до претходне секунде које пријемник није примио. Извештај даје тачан број по чвору.
+traffic.k.loss.sub,text,AC2 needs < 0.1 %,"AC2 захтева < 0,1 %"
+traffic.k.time,label,Time,Време
+traffic.k.time.of,text,of {s} s,од {s} s
+traffic.chart,aria,Sent and received rate,Брзина слања и пријема
+traffic.chart.tx,text,sent (all senders),послато (сви пошиљаоци)
+traffic.chart.rx,text,received at the sink,примљено на пријемнику
+traffic.col.role,heading,Role,Улога
+traffic.col.core,heading,Busiest core,Најоптерећеније језгро
+traffic.col.sent,heading,Sent,Послато
+traffic.col.loss,heading,Lost,Изгубљено
+traffic.role.send,text,sender,пошиљалац
+traffic.role.sink,text,sink,пријемник
+traffic.no_sink,text,no sink,без пријемника
+traffic.done,text,"Sent {tx}, received {rx} Mbit/s L2, loss {loss} %.","Послато {tx}, примљено {rx} Mbit/s L2, губитак {loss} %."
+traffic.phase,text,Traffic,Саобраћај
+traffic.history.label,text,Traffic: {n} senders → {sink},Саобраћај: {n} пошиљалаца → {sink}
+traffic.report.title,heading,"{name} · traffic {rate}, {size}","{name} · саобраћај {rate}, {size}"
+traffic.report.sub,text,Senders {senders} → sink {sink} via {hop} · controller {cv},Пошиљаоци {senders} → пријемник {sink} преко {hop} · контролер {cv}
+traffic.report.k.sent,text,Frames sent · rate,Послатих оквира · брзина
+traffic.report.k.received,text,Frames received · rate,Примљених оквира · брзина
+traffic.report.steady,text,steady {v} Mbit/s L2,стабилно {v} Mbit/s L2
+traffic.report.k.best10,text,Best 10-minute window at the sink,Најбољи 10‑минутни прозор на пријемнику
+traffic.report.k.loss,text,Frames lost · loss,Изгубљених оквира · губитак
+traffic.report.k.reorder,text,Reordered · sink ring drops,Ван редоследа · одбачено у прстену пријемника
+traffic.report.lat,text,One-way latency (sender → sink),Једносмерно кашњење (пошиљалац → пријемник)
+traffic.report.chart,heading,Sent and received rate (L2 Mbit/s per second),Брзина слања и пријема (L2 Mbit/s по секунди)
+traffic.report.lat_h,heading,Latency at the sink (µs),Кашњење на пријемнику (µs)
