@@ -5,15 +5,17 @@
 #
 #   tools/tgen_traffic_test.sh --senders 2 --rate 190M --duration 60            # P6a: one node
 #   tools/tgen_traffic_test.sh --rate 992M --duration 660                       # P6b: AC2 (5 senders, IMIX)
-#   tools/tgen_traffic_test.sh --rate 952M --size 1518 --duration 660           # P6b: 1518 B frames
+#   tools/tgen_traffic_test.sh --rate 955M --size 1518 --duration 660           # P6b: 1518 B frames
 #
+# --rps MASK spreads the sink's receive processing over these cores (RPS, hex mask; default e = cores 1-3,
+# leaving core 0 to the NIC interrupt); --rps off leaves the kernel setting alone. Restored afterwards.
 # --rate is the TOTAL L1 rate; it is split by node weight (CMNODE01 at 0.7, spec §10.2).
 # Needs: SSH keys from CMNODE01 to the nodes (controller-bootstrap.sh), passwordless sudo on the
 # nodes (the CLI needs CAP_NET_RAW), and the agent 0.5.0 binary deployed to /opt/tgen/bin by the playbook.
 set -euo pipefail
 
 RATE="190M"; SIZE="imix"; DURATION=60; RAMP=5; SENDERS="1,2,3,4,5"; SINK=6; FLOWS=10000
-IFACE="eth0"; MGMT_PREFIX="192.168.100"; TEST_PREFIX="10.100.0"; BASE=10; USER_="${USER}"
+RPS="e"; IFACE="eth0"; MGMT_PREFIX="192.168.100"; TEST_PREFIX="10.100.0"; BASE=10; USER_="${USER}"
 BIN=/opt/tgen/bin/tgen-agent
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -25,6 +27,7 @@ while [ $# -gt 0 ]; do
     --sink) SINK="$2"; shift 2 ;;
     --flows) FLOWS="$2"; shift 2 ;;
     --iface) IFACE="$2"; shift 2 ;;
+    --rps) RPS="$2"; shift 2 ;;
     --user) USER_="$2"; shift 2 ;;
     -h|--help) sed -n '3,14p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
@@ -51,6 +54,16 @@ for n in "${NODES[@]}" "$SINK"; do
   echo "   CMNODE0$n agent $v"
   case "$v" in 0.5.*|0.6.*|0.7.*) ;; *) echo "CMNODE0$n needs agent >= 0.5.0 (build, then run the playbook)" >&2; exit 1 ;; esac
 done
+
+# receive packet steering on the sink: the NIC has one RX queue, so without it one core does all the
+# per-packet work and drops frames at small sizes (P6b run 2026-12-08: 14 % loss at IMIX, none at 1518 B)
+SINK_HOST="${USER_}@$(mgmt "$SINK")"
+if [ "$RPS" != "off" ]; then
+  OLD_RPS=$("${SSH[@]}" "$SINK_HOST" "cat /sys/class/net/$IFACE/queues/rx-0/rps_cpus")
+  "${SSH[@]}" "$SINK_HOST" "for q in /sys/class/net/$IFACE/queues/rx-*/rps_cpus; do echo $RPS | sudo -n tee \$q >/dev/null; done"
+  echo "   CMNODE0$SINK RPS on $IFACE: $OLD_RPS -> $RPS"
+  trap '"${SSH[@]}" "$SINK_HOST" "for q in /sys/class/net/$IFACE/queues/rx-*/rps_cpus; do echo $OLD_RPS | sudo -n tee \$q >/dev/null; done" || true' EXIT
+fi
 
 # sink first, then the senders at one absolute start time
 SINK_S=$((DURATION + RAMP + 12))

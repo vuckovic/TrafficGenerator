@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <array>
 #include <map>
 #include <sstream>
 #include <thread>
@@ -45,20 +46,61 @@ struct CpuSampler {
     }
     return v;
   }
+  std::vector<double> cores;                                    // per core % of the last sample
   // returns {node average %, busiest core %}
   std::pair<double, double> sample() {
     auto cur = read();
     std::pair<double, double> r{0, 0};
+    cores.clear();
     if (prev.size() == cur.size() && !cur.empty()) {
       auto pct = [&](std::size_t i) {
         const double dt = static_cast<double>(cur[i].first - prev[i].first);
         return dt > 0 ? 100.0 * (1.0 - static_cast<double>(cur[i].second - prev[i].second) / dt) : 0.0;
       };
       r.first = pct(0);
-      for (std::size_t i = 1; i < cur.size(); ++i) r.second = std::max(r.second, pct(i));
+      for (std::size_t i = 1; i < cur.size(); ++i) {
+        cores.push_back(pct(i));
+        r.second = std::max(r.second, cores.back());
+      }
     }
     prev = std::move(cur);
     return r;
+  }
+};
+
+// receive-path counters: the NIC's statistics and the kernel's per-CPU softnet counters,
+// so a loss can be placed (NIC ring, backlog queue, or our RX ring)
+struct RxPath {
+  std::map<std::string, std::uint64_t> nic;
+  std::vector<std::array<std::uint64_t, 3>> softnet;            // per CPU: processed, dropped, time_squeeze
+  static RxPath read(const std::string& iface) {
+    RxPath r;
+    for (const char* k : {"rx_packets", "rx_dropped", "rx_missed_errors", "rx_fifo_errors", "rx_over_errors",
+                          "rx_errors", "rx_crc_errors", "rx_frame_errors"}) {
+      std::ifstream f("/sys/class/net/" + iface + "/statistics/" + k);
+      std::uint64_t v = 0;
+      if (f >> v) r.nic[k] = v;
+    }
+    std::ifstream f("/proc/net/softnet_stat");
+    std::string line;
+    while (std::getline(f, line)) {
+      std::istringstream ss(line);
+      std::string a, b, c;
+      ss >> a >> b >> c;
+      r.softnet.push_back({std::stoull(a, nullptr, 16), std::stoull(b, nullptr, 16), std::stoull(c, nullptr, 16)});
+    }
+    return r;
+  }
+  nlohmann::json delta(const RxPath& before) const {
+    nlohmann::json n = nlohmann::json::object(), sn = nlohmann::json::array();
+    for (const auto& [k, v] : nic) {
+      const auto it = before.nic.find(k);
+      n[k] = it == before.nic.end() ? v : v - it->second;
+    }
+    for (std::size_t i = 0; i < softnet.size() && i < before.softnet.size(); ++i)
+      sn.push_back({{"cpu", i}, {"processed", softnet[i][0] - before.softnet[i][0]},
+                    {"dropped", softnet[i][1] - before.softnet[i][1]}, {"time_squeeze", softnet[i][2] - before.softnet[i][2]}});
+    return {{"nic", n}, {"softnet", sn}};
   }
 };
 
@@ -306,6 +348,8 @@ int cmd_sink(int argc, char** argv) {
   Sink s(c);
   std::signal(SIGINT, on_stop);
   std::signal(SIGTERM, on_stop);
+  const RxPath rx0 = RxPath::read(c.iface);
+  std::vector<std::vector<double>> per_core;
   s.start();
   if (!quiet)
     std::fprintf(stderr, "sink: %s, %d thread(s), %s; Ctrl-C to stop\n", c.iface.c_str(), c.threads,
@@ -327,6 +371,8 @@ int cmd_sink(int argc, char** argv) {
     if (now.frames > prev.frames) {
       cpu_avg.push_back(avg);
       cpu_core.push_back(core);
+      if (per_core.size() < cpu.cores.size()) per_core.resize(cpu.cores.size());
+      for (std::size_t k = 0; k < cpu.cores.size(); ++k) per_core[k].push_back(cpu.cores[k]);
     }
     series.push_back({{"t", t}, {"l2_mbps", l2}, {"l1_mbps", l1}, {"pps", pps}, {"cpu", avg}, {"cpu_core_max", core}});
     if (!quiet && (now.frames > prev.frames || t % 10 == 0))
@@ -339,6 +385,9 @@ int cmd_sink(int argc, char** argv) {
   auto r = s.result();
   r["cpu_p95"] = p95(cpu_avg);
   r["cpu_core_max_p95"] = p95(cpu_core);
+  r["cpu_per_core_p95"] = nlohmann::json::array();
+  for (const auto& v : per_core) r["cpu_per_core_p95"].push_back(p95(v));
+  r["rx_path"] = RxPath::read(c.iface).delta(rx0);
   r["series"] = series;
   const auto& L = r["latency_us"];
   std::fprintf(stderr,
@@ -364,7 +413,8 @@ int cmd_compare(int argc, char** argv) {
   const auto sink = load(argv[0]);
   std::uint64_t sent_all = 0, got_all = 0;
   double l2_all = 0, l1_all = 0, cpu_max = sink.value("cpu_p95", 0.0);
-  std::printf("%-6s %14s %14s %12s %9s %10s %8s\n", "node", "sent", "received", "lost", "loss %", "Mbit/s L2", "CPU p95");
+  std::printf("%-6s %14s %14s %12s %9s %10s %8s %9s\n", "node", "sent", "received", "lost", "loss %", "Mbit/s L2", "CPU p95",
+              "core p95");
   for (int i = 1; i < argc; ++i) {
     const auto s = load(argv[i]);
     const int node = s.value("node", -1);
@@ -377,10 +427,10 @@ int cmd_compare(int argc, char** argv) {
     l2_all += s.value("l2_mbps", 0.0);
     l1_all += s.value("l1_mbps", 0.0);
     cpu_max = std::max(cpu_max, s.value("cpu_p95", 0.0));
-    std::printf("%-6d %14llu %14llu %12llu %8.4f%% %10.1f %7.1f%%\n", node, static_cast<unsigned long long>(sent),
+    std::printf("%-6d %14llu %14llu %12llu %8.4f%% %10.1f %7.1f%% %8.1f%%\n", node, static_cast<unsigned long long>(sent),
                 static_cast<unsigned long long>(got), static_cast<unsigned long long>(lost),
                 sent ? 100.0 * static_cast<double>(lost) / static_cast<double>(sent) : 0.0, s.value("l2_mbps", 0.0),
-                s.value("cpu_p95", 0.0));
+                s.value("cpu_p95", 0.0), s.value("cpu_core_max_p95", 0.0));
   }
   const std::uint64_t lost = sent_all > got_all ? sent_all - got_all : 0;
   const double loss = sent_all ? 100.0 * static_cast<double>(lost) / static_cast<double>(sent_all) : 0;
@@ -391,6 +441,21 @@ int cmd_compare(int argc, char** argv) {
   std::printf("sink:    %.1f Mbit/s L2 over its %.0f s window, ring drops %llu, latency p99 %.0f us\n", sink_l2, dur,
               static_cast<unsigned long long>(sink.value("ring_drops", std::uint64_t{0})),
               sink["latency_us"].value("p99", 0.0));
+  // where the sink lost frames: NIC counters, softnet backlog drops and squeezes, per-core CPU
+  if (sink.contains("rx_path")) {
+    const auto& rp = sink["rx_path"];
+    std::printf("sink NIC:");
+    for (const auto& [k, v] : rp["nic"].items()) std::printf(" %s %llu", k.c_str(), static_cast<unsigned long long>(v.get<std::uint64_t>()));
+    std::printf("\nsink softnet per CPU (processed / dropped / squeezed):");
+    for (const auto& c : rp["softnet"])
+      std::printf("  cpu%d %llu/%llu/%llu", c.value("cpu", 0), static_cast<unsigned long long>(c.value("processed", std::uint64_t{0})),
+                  static_cast<unsigned long long>(c.value("dropped", std::uint64_t{0})),
+                  static_cast<unsigned long long>(c.value("time_squeeze", std::uint64_t{0})));
+    std::printf("\nsink CPU p95 per core:");
+    int k = 0;
+    for (const auto& v : sink.value("cpu_per_core_p95", nlohmann::json::array())) std::printf(" cpu%d %.0f%%", k++, v.get<double>());
+    std::printf("\n");
+  }
   // peak 10-minute window of the sink's own series (AC2 asks for 10 min at >= 940 Mbit/s L2)
   double best10 = 0;
   if (sink.contains("series") && sink["series"].size() >= 600) {

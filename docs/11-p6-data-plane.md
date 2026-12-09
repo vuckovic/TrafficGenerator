@@ -139,3 +139,17 @@ tools/tgen_traffic_test.sh --senders 2 --rate 190M --duration 60       # P6a: on
 tools/tgen_traffic_test.sh --rate 992M --duration 660                  # P6b: AC2 at IMIX
 tools/tgen_traffic_test.sh --rate 952M --size 1518 --duration 660      # P6b: AC2 at 1518 B
 ```
+
+## 7. P6b — first AC2 runs (2026‑12‑08)
+
+| Run | Offered (sum of senders) | Received at CMNODE06 | Loss | Sink latency p99 | CPU p95 (max node) |
+|---|---|---|---|---|---|
+| P6a: CMNODE02 → CMNODE06, 190 Mbit/s L1 IMIX, 60 s | 172.5 Mbit/s L2 | all 3 576 362 frames | 0 % | 232 µs | 21.8 % |
+| IMIX, 992 Mbit/s L1, 5 senders, 660 s | 936.5 Mbit/s L2 (988.2 L1) | best 10 min 772.8 Mbit/s L2 | **14.4 %** | 29.7 ms | 25.6 % |
+| 1518 B, 952 Mbit/s L1, 5 senders, 660 s | 936.0 Mbit/s L2 (948.4 L1) | best 10 min **939.8** Mbit/s L2 | **0 %** | 992 µs | 20.9 % |
+
+**Reading:**
+- **1518 B:** no loss at 99.0 % of line rate. The 0.2 Mbit/s short of 940 comes from the rate we asked for: 952 Mbit/s L1 is 939.6 Mbit/s L2 at 1518 B, and 940 needs 952.4. Rerun at 955M.
+- **IMIX:** the loss is in the sink's receive path, not on the wire or in the switch. It received about 815 Mbit/s L1 (≈ 285 kpps of the 330 kpps offered), its own RX ring dropped nothing, and the 29.7 ms p99 latency points to a long queue before our ring. That fits one core doing all the per‑packet work for the NIC's single RX queue and falling behind at small frames.
+- **Agent 0.5.1:** the sink now records the NIC's RX counters, the per‑CPU softnet counters (processed, dropped, squeezed) and per‑core CPU, and `compare` prints them. That shows where frames are lost.
+- **Test script:** `tools/tgen_traffic_test.sh` turns on RPS on the sink (cores 1–3 by default, `--rps off` to skip) for the run and restores it afterwards.
