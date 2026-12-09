@@ -34,8 +34,9 @@ let senders = new Set(ALL.slice(0, 5));
 export function initTraffic(ctx) {
   C = ctx;
   const ps = $("trPreset");
-  ps.append(el("option", { value: "", "data-t": "traffic.preset.custom" }));
-  Object.entries(PRESETS).forEach(([k, p]) => ps.append(el("option", { value: k, "data-t": p.label })));
+  // the page's texts are applied before this runs, so the new options get their text here too
+  ps.append(el("option", { value: "", "data-t": "traffic.preset.custom", text: t("traffic.preset.custom") }));
+  Object.entries(PRESETS).forEach(([k, p]) => ps.append(el("option", { value: k, "data-t": p.label, text: t(p.label) })));
   ps.addEventListener("change", (e) => { if (PRESETS[e.target.value]) applyPreset(PRESETS[e.target.value].v); });
   ["trSize", "trShape"].forEach((id) => $(id).addEventListener("change", () => { argFields(); renderForm(); }));
   $$("[data-view=traffic] section:first-child :is(input,select)").forEach((x) => x.addEventListener("input", () => { if (x.id !== "trPreset" && x.id !== "trName") $("trPreset").value = ""; renderForm(); }));
