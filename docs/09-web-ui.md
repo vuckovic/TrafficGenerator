@@ -191,3 +191,12 @@ The user tried a restyle modelled on a reference dashboard ("SELLO") on the bran
 - **Unchanged:** every control and its ID, texts and translations, the API, the language selector top right.
 - **KPI rule (§8):** checked again with "999 999 ms" in every tile at 1440, 1280, 1024 and 390 px: one line each, no overflow.
 - **Tests:** no page has a horizontal scroll at 390 px. `tests/controller/ui_e2e.py` selectors are unchanged (`#tabs a`, `header .langsel`, KPI IDs). Run it on the cluster after the update; its screenshots replace `docs/web-ui/*`.
+
+## 15. Traffic tab and per‑node routers, P6c (2026‑12‑09)
+
+- **Traffic tab** (`#traffic`, `ui/web/js/traffic.js`): senders (checkboxes), sink (S2, CMNODE01 not offered), next hop (empty = the sink), rate in Mbit/s L1 or kpps with the per‑node split and the IMIX L2 estimate, rate split (weighted keeps CMNODE01 at 0.7, or equal), duration and ramp‑up, shape (constant, on/off, ramp), packet size (IMIX, fixed, range), TCP/UDP/ICMP mix, flows per node, address order, subnets, ports, TCP flags, DSCP and TTL, payload, marker, TX and sink threads. Presets: smoke (190 Mbit/s, 60 s), AC2 IMIX (992 Mbit/s, 11 min), AC2 1518 B (955 Mbit/s), 64 B at 300 kpps. Warnings for TTL ≤ 1, a node above its cap, a high ICMP share and the marker off. The top bar's Start starts traffic while this tab is open.
+- **M7 live view** on the same tab: sent and received L2 Mbit/s (with L1 and kpps), running loss, time, a sent/received chart and the per‑node table (role, rate, kpps, CPU, busiest core). When the run ends: the AC2/AC3 verdicts and a link to the report.
+- **Reports:** a traffic run gets its own key figures (frames sent and received, steady and best‑10‑min rate, loss, reordering and ring drops), sink latency in µs, per‑node loss and CPU, and the sent/received chart instead of F1–F12. **History** shows "Traffic: n senders → sink" with rate and loss; *Re‑run* fills the Traffic tab.
+- **R1 routers per node** (Benchmark, Emulated routers card): "Set routers per node" opens one field per node, filled from the automatic split; the DUT's own node is locked at 0; the total follows the sum.
+- **Not yet:** T4 *Resolve* button (the agent resolves the next hop when the run loads and the event shows the MAC), T5 *scenario prefixes* and F11 (P6d), T12 refresh, T16 (P6e), T2 "0 = until Stop".
+- Labels `traffic.*`, `routers.per_node.*` in English and Serbian Cyrillic.

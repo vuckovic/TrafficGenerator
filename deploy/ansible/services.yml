@@ -45,6 +45,7 @@
         content: |
           TGEN_AGENT_LISTEN={{ ansible_host }}:7700
           TGEN_TRAFFIC_IFACE={{ traffic_iface | default('eth0') }}
+          TGEN_RPS_MASK={{ rps_mask | default('e') }}
         dest: /etc/tgen/agent.env
         mode: "0644"
       notify: restart agent
@@ -61,6 +62,19 @@
         mode: "0644"
       when: inventory_hostname in groups['controller']
       notify: restart agent
+    - name: Receive packet steering unit (P6, doc 11 section 7)
+      ansible.builtin.copy:
+        src: ../systemd/tgen-rps.service
+        dest: /etc/systemd/system/tgen-rps.service
+        mode: "0644"
+      register: rps_unit
+    - name: Enable receive packet steering and apply it now
+      ansible.builtin.systemd:
+        name: tgen-rps
+        enabled: true
+        state: restarted
+        daemon_reload: "{{ rps_unit.changed }}"
+      changed_when: false
     - name: Enable and start the agent
       ansible.builtin.systemd:
         name: tgen-agent

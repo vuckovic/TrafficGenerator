@@ -69,10 +69,71 @@ class Dut(BaseModel):
 
 class Routers(BaseModel):
     total: int = Field(60, ge=1, le=600)
+    # R1: routers per node by name (e.g. {"CMNODE01": 8, "CMNODE02": 13}); the total becomes their sum.
+    # Absent: split by node weight (CMNODE01 0.7).
+    per_node: dict[str, int] | None = None
     prefixes: int = Field(10_000, ge=1, le=200_000)
     per_update: int = Field(0, ge=0)
     seed: int = 1
     hold_time: int = Field(90, ge=3)
+
+    @model_validator(mode="after")
+    def _per_node(self):
+        if self.per_node is not None:
+            if any(v < 0 for v in self.per_node.values()):
+                raise ValueError("routers per node must be >= 0")
+            self.per_node = {k: v for k, v in self.per_node.items() if v > 0}
+            if not self.per_node:
+                raise ValueError("routers per node: at least one router")
+            self.total = sum(self.per_node.values())
+            if self.total > 600:
+                raise ValueError("at most 600 routers")
+        return self
+
+
+class Traffic(BaseModel):
+    """Crafted TCP/UDP/ICMP traffic (P6c, spec §9, doc 04 T1-T15 and S2)."""
+    senders: list[str] = ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05"]
+    sink: str | None = "CMNODE06"                      # S2; None = no sink (e.g. the DUT discards)
+    next_hop: str | None = None                        # T4: an IPv4 on the test network; None = the sink
+    rate_mbps: float | None = Field(190, gt=0)         # T1: total L1 Mbit/s, split by node weight
+    rate_kpps: float | None = Field(None, gt=0)        # T1 alternative: total kpps
+    split: Literal["weighted", "equal"] = "weighted"   # T3: weighted keeps CMNODE01 at 0.7 (spec §10.2)
+    duration_s: float = Field(60, ge=5, le=86400)      # T2
+    ramp_up_s: float = Field(5, ge=0, le=600)
+    shape: str = "constant"                            # T15: constant | onoff:ON/OFF | ramp:FROM%-TO%/S
+    size: str = "imix"                                 # T11: imix | 64 | 64-1518
+    mix: list[int] = [60, 35, 5]                       # T8: TCP / UDP / ICMP %
+    src: str = "198.18.0.0/16"                         # T6
+    dst: str = "198.19.0.0/16"                         # T5/T6: one group per subnet (comma separated)
+    flows: int = Field(10_000, ge=1, le=1_000_000)     # T12, per node
+    addr: Literal["random", "seq"] = "random"          # T7
+    tcp_flags: str = "ack"                             # T9
+    sport: str = "1024-65535"                          # T10
+    dports: list[int] = [80, 443, 53]
+    dscp: int = Field(0, ge=0, le=63)                  # T13
+    ttl: int = Field(64, ge=1, le=255)
+    payload: Literal["zeros", "random", "inc"] = "zeros"   # T14
+    marker: bool = True                                # T14: loss and latency at the sink need it
+    threads: int = Field(1, ge=1, le=4)                # TX threads per sender
+    sink_threads: int = Field(3, ge=1, le=4)
+    seed: int = 1
+
+    @model_validator(mode="after")
+    def _check(self):
+        if (self.rate_mbps is None) == (self.rate_kpps is None):
+            raise ValueError("traffic: give a rate in Mbit/s or in kpps, not both")
+        if len(self.mix) != 3 or min(self.mix) < 0 or sum(self.mix) != 100:
+            raise ValueError("traffic: the TCP/UDP/ICMP mix must add up to 100 %")
+        if not self.senders:
+            raise ValueError("traffic: at least one sender")
+        if self.sink and self.sink in self.senders:
+            raise ValueError(f"traffic: {self.sink} cannot be both a sender and the sink")
+        if self.sink is None and not self.next_hop:
+            raise ValueError("traffic: without a sink, give the next hop (the DUT)")
+        if not self.dports or len(self.dports) > 64 or not all(0 <= p <= 65535 for p in self.dports):
+            raise ValueError("traffic: 1-64 destination ports, 0-65535")
+        return self
 
 
 class Limits(BaseModel):
@@ -81,13 +142,19 @@ class Limits(BaseModel):
 
 class Scenario(BaseModel):
     name: str = "run"
-    dut: Dut
+    run_type: Literal["bgp", "traffic"] = "bgp"        # G1
+    dut: Dut = Dut()
     routers: Routers = Routers()
-    phases: list[Phase]
+    phases: list[Phase] = []
+    traffic: Traffic | None = None
     limits: Limits = Limits()
 
     @model_validator(mode="after")
     def _check(self):
+        if self.run_type == "traffic":
+            if self.traffic is None:
+                raise ValueError("a traffic run needs the traffic settings")
+            return self
         types = [p.type for p in self.phases]
         if not types or types[0] != "establish":
             raise ValueError("the first phase must be establish")

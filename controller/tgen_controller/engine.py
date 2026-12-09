@@ -25,6 +25,7 @@ from .health import Health
 from .scenario import DEFAULT_TIMEOUT, Scenario, expand_churn
 from .settings import Settings
 from .store import Store, now_ms
+from .traffic import TrafficMixin, check_traffic, traffic_report, traffic_summary_text
 
 LEAD_MS = 1000          # phases are scheduled this far ahead, so every node switches at the same moment
 END_GRACE_MS = 5000     # teardown -> end (doc 07: everyone first receives everyone's withdrawals)
@@ -86,7 +87,7 @@ class Ctx:
     snmp_failing: bool = False
 
 
-class Engine:
+class Engine(TrafficMixin):
     def __init__(self, cfg: Settings, store: Store, health: Health, hub):
         self.cfg, self.store, self.health, self.hub = cfg, store, health, hub
         self.client = httpx.AsyncClient()
@@ -110,6 +111,14 @@ class Engine:
 
     def check_limits(self, sc: Scenario) -> None:
         lim = self.limits()
+        if sc.run_type == "traffic":
+            try:
+                check_traffic(sc.traffic, self.cfg, lim)
+            except ValueError as e:
+                raise LimitError(str(e)) from e
+            if sc.traffic.duration_s > lim["max_duration_s"]:
+                raise LimitError(f"{sc.traffic.duration_s:g} s is above the maximum run duration of {lim['max_duration_s']:g} s")
+            return
         total = sc.routers.total * sc.routers.prefixes
         if sc.routers.total > lim["max_routers"]:
             raise LimitError(f"{sc.routers.total} routers is above the safety limit of {lim['max_routers']}")
@@ -139,7 +148,10 @@ class Engine:
         c.stop_reason = reason
         c.stop.set()
         # §10.1 item 4: Stop reaches all agents within 1 s, whatever the engine is doing
-        await each(c.agents, lambda a: asyncio.wait_for(a.stop(), 1.5), return_exceptions=True)
+        if c.sc.run_type == "traffic":
+            await self._traffic_stop_all(c, senders_only=True)   # the sink stops in _traffic_finish
+        else:
+            await each(c.agents, lambda a: asyncio.wait_for(a.stop(), 1.5), return_exceptions=True)
         return True
 
     async def cluster(self) -> list[dict]:
@@ -182,12 +194,13 @@ class Engine:
     async def _run(self, c: Ctx) -> None:
         poller = deadline = None
         result_state, error = "done", None
+        traffic = c.sc.run_type == "traffic"
         try:
-            await self._prepare(c)
+            await (self._traffic_prepare(c) if traffic else self._prepare(c))
             self._state("running", started_ms=now_ms())
-            poller = asyncio.create_task(self._poll(c))
+            poller = asyncio.create_task(self._traffic_poll(c) if traffic else self._poll(c))
             deadline = asyncio.create_task(self._deadline(c))
-            await self._phases(c)
+            await (self._traffic_body(c) if traffic else self._phases(c))
         except StopRun as e:
             result_state = "stopped"
             self._event("run", "warning", f"run stopped: {e}")
@@ -211,7 +224,10 @@ class Engine:
                     await asyncio.wait_for(asyncio.shield(c.dut_poll_task), 150)
                 except Exception:  # noqa: BLE001
                     pass
-            await self._finish(c, result_state, error)
+            if traffic:
+                await self._traffic_finish(c, result_state, error)
+            else:
+                await self._finish(c, result_state, error)
 
     async def _deadline(self, c: Ctx) -> None:
         limit = min(c.sc.limits.max_duration_s, self.limits()["max_duration_s"])
@@ -632,6 +648,14 @@ class Engine:
         if not r or r["state"] in ("created", "preparing", "running", "finishing"):
             raise ValueError("run not finished")
         d = Path(r["dir"])
+        if (d / "meta.json").exists() and json.loads((d / "meta.json").read_text()).get("run_type") == "traffic":
+            old = json.loads((d / "report.json").read_text()) if (d / "report.json").exists() else {}
+            loop = asyncio.get_running_loop()
+            summary = await loop.run_in_executor(self.pool, analyse_traffic, str(d),
+                                                 old.get("controller_health_max") or {}, r["state"])
+            self.store.update_run(rid, summary=summary)
+            self.store.event(rid, "analysis", "info", "report regenerated")
+            return summary
         if not (d / "meta.json").exists() or not list(d.glob("result-*.json")):
             raise ValueError("this run has no results to analyse")
         old = json.loads((d / "report.json").read_text()) if (d / "report.json").exists() else {}
@@ -663,14 +687,37 @@ def make_plan(cfg: Settings, sc: Scenario, rid: str, dut_ip: str, asn: int, role
     # a node whose traffic address is the DUT (BIRD stand-in on CMNODE06) gets no routers: the DUT
     # would see their sessions come from its own host, and BIRD rejects local neighbours
     nodes = [NodeSpec(n.name, n.weight, [1, 2, 3]) for n in cfg.nodes if n.traffic_ip != dut_ip]
+    counts = None
+    if sc.routers.per_node:                      # R1: the user's own split
+        names = {n.name for n in nodes}
+        bad = sorted(set(sc.routers.per_node) - names)
+        if bad:
+            raise ValueError(f"routers per node: {', '.join(bad)} is not a router node for this DUT")
+        counts = [sc.routers.per_node.get(n.name, 0) for n in nodes]
     skip = [n.traffic_ip for n in cfg.nodes] + cfg.reserved_ips + inventory.reserved_ips(inv) + [dut_ip]
     ps = PlanScenario(run_id=rid, dut_ip=dut_ip, dut_asn=asn, role=role, routers_total=sc.routers.total,
                       prefixes_per_router=sc.routers.prefixes, seed=sc.routers.seed,
-                      per_update=sc.routers.per_update, hold_time=sc.routers.hold_time, skip_ips=skip)
+                      per_update=sc.routers.per_update, hold_time=sc.routers.hold_time, skip_ips=skip,
+                      counts=counts)
     return build(ps, nodes)
 
 
 # ---------------------------------------------------------------------- analysis (separate process)
+def analyse_traffic(rdir: str, health_max: dict, state: str) -> dict:
+    """Traffic run (P6c): report.json and summary.txt with AC2 / AC3; returns the stored summary."""
+    d = Path(rdir)
+    rep = traffic_report(d, health_max, state)
+    rep["version"] = {"controller": __version__}
+    (d / "report.json").write_text(json.dumps(rep, indent=1))
+    (d / "summary.txt").write_text(traffic_summary_text(rep))
+    t = rep["totals"]
+    return {"run_type": "traffic", "tx_l2_mbps": t["tx_l2_mbps"], "rx_l2_mbps": t["rx_l2_mbps_steady"],
+            "rx_l2_mbps_best_10min": t["rx_l2_mbps_best_10min"], "loss_pct": t["loss_pct"],
+            "latency_p99_us": ((rep.get("sink") or {}).get("latency_us") or {}).get("p99"),
+            "gate": rep["gate"], "gate_ok": all(x["passed"] is not False for x in rep["gate"]),
+            "controller_health_max": health_max, "cpu_node_p95": rep["cpu_node_p95"]}
+
+
 def analyse(rdir: str, cpu: dict, dut_info: dict, health_max: dict, state: str,
             phases: list | None = None, events: list | None = None) -> dict:
     """tools/tgen/analyze.py on the run folder -> report.json, summary.txt; returns the stored summary."""

@@ -41,6 +41,7 @@ class Scenario:
     withdraw_timeout_s: float = 120.0
     establish_per_s: float = 0.0
     skip_ips: list[str] = field(default_factory=list)   # never give these to routers (DUT, nodes)
+    counts: list[int] | None = None   # R1: routers per node, in node order (None = split by weight)
 
 
 def split(total: int, nodes: list[NodeSpec]) -> list[int]:
@@ -67,7 +68,12 @@ def effective_per_update(sc: Scenario) -> int:
 
 
 def build(sc: Scenario, nodes: list[NodeSpec], now_ms: int | None = None) -> tuple[dict[str, dict], dict]:
-    counts = split(sc.routers_total, nodes)
+    if sc.counts is not None:
+        if len(sc.counts) != len(nodes) or sum(sc.counts) != sc.routers_total or min(sc.counts, default=0) < 0:
+            raise ValueError("per-node router counts must cover every node and add up to the total")
+        counts = list(sc.counts)
+    else:
+        counts = split(sc.routers_total, nodes)
     asns = generate_asns(sc.routers_total, sc.seed, exclude=[sc.dut_asn])
     taken: set = set()
     first_ip = int(ipaddress.ip_address(sc.router_ip_first))

@@ -1,0 +1,18 @@
+# Receive packet steering on the traffic interface (P6b/P6c, doc 11 §7): spreads receive
+# processing over cores 1-3 (mask e) and leaves core 0 to the NIC interrupt. Without it a
+# sink lost 14 % of IMIX at 992 Mbit/s because one core did all the work. Harmless on senders.
+# Installed by deploy/ansible/services.yml; the interface and mask come from /etc/tgen/agent.env.
+[Unit]
+Description=TrafficGenerator receive packet steering
+After=network-online.target
+Wants=network-online.target
+Before=tgen-agent.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/tgen/agent.env
+ExecStart=/bin/sh -c 'for q in /sys/class/net/$${TGEN_TRAFFIC_IFACE:-eth0}/queues/rx-*/rps_cpus; do echo $${TGEN_RPS_MASK:-e} > "$$q"; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

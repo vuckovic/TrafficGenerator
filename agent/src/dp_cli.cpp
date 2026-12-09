@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "tgen/dataplane.hpp"
+#include "tgen/dp_job.hpp"
 
 namespace tgen::dp {
 
@@ -25,99 +26,6 @@ namespace {
 
 volatile std::sig_atomic_t g_stop = 0;
 extern "C" void on_stop(int) { g_stop = 1; }
-
-// node CPU from /proc/stat: average over all cores and the busiest core
-struct CpuSampler {
-  std::vector<std::pair<std::uint64_t, std::uint64_t>> prev;   // [0] = all, then per core: total, idle
-  static std::vector<std::pair<std::uint64_t, std::uint64_t>> read() {
-    std::vector<std::pair<std::uint64_t, std::uint64_t>> v;
-    std::ifstream f("/proc/stat");
-    std::string line;
-    while (std::getline(f, line) && line.rfind("cpu", 0) == 0) {
-      std::istringstream ss(line);
-      std::string name;
-      ss >> name;
-      std::uint64_t x, tot = 0, idle = 0;
-      for (int i = 0; ss >> x; ++i) {
-        tot += x;
-        if (i == 3 || i == 4) idle += x;
-      }
-      v.emplace_back(tot, idle);
-    }
-    return v;
-  }
-  std::vector<double> cores;                                    // per core % of the last sample
-  // returns {node average %, busiest core %}
-  std::pair<double, double> sample() {
-    auto cur = read();
-    std::pair<double, double> r{0, 0};
-    cores.clear();
-    if (prev.size() == cur.size() && !cur.empty()) {
-      auto pct = [&](std::size_t i) {
-        const double dt = static_cast<double>(cur[i].first - prev[i].first);
-        return dt > 0 ? 100.0 * (1.0 - static_cast<double>(cur[i].second - prev[i].second) / dt) : 0.0;
-      };
-      r.first = pct(0);
-      for (std::size_t i = 1; i < cur.size(); ++i) {
-        cores.push_back(pct(i));
-        r.second = std::max(r.second, cores.back());
-      }
-    }
-    prev = std::move(cur);
-    return r;
-  }
-};
-
-// receive-path counters: the NIC's statistics and the kernel's per-CPU softnet counters,
-// so a loss can be placed (NIC ring, backlog queue, or our RX ring)
-struct RxPath {
-  std::map<std::string, std::uint64_t> nic;
-  std::vector<std::array<std::uint64_t, 3>> softnet;            // per CPU: processed, dropped, time_squeeze
-  static RxPath read(const std::string& iface) {
-    RxPath r;
-    for (const char* k : {"rx_packets", "rx_dropped", "rx_missed_errors", "rx_fifo_errors", "rx_over_errors",
-                          "rx_errors", "rx_crc_errors", "rx_frame_errors"}) {
-      std::ifstream f("/sys/class/net/" + iface + "/statistics/" + k);
-      std::uint64_t v = 0;
-      if (f >> v) r.nic[k] = v;
-    }
-    std::ifstream f("/proc/net/softnet_stat");
-    std::string line;
-    while (std::getline(f, line)) {
-      std::istringstream ss(line);
-      std::string a, b, c;
-      ss >> a >> b >> c;
-      r.softnet.push_back({std::stoull(a, nullptr, 16), std::stoull(b, nullptr, 16), std::stoull(c, nullptr, 16)});
-    }
-    return r;
-  }
-  nlohmann::json delta(const RxPath& before) const {
-    nlohmann::json n = nlohmann::json::object(), sn = nlohmann::json::array();
-    for (const auto& [k, v] : nic) {
-      const auto it = before.nic.find(k);
-      n[k] = it == before.nic.end() ? v : v - it->second;
-    }
-    for (std::size_t i = 0; i < softnet.size() && i < before.softnet.size(); ++i)
-      sn.push_back({{"cpu", i}, {"processed", softnet[i][0] - before.softnet[i][0]},
-                    {"dropped", softnet[i][1] - before.softnet[i][1]}, {"time_squeeze", softnet[i][2] - before.softnet[i][2]}});
-    return {{"nic", n}, {"softnet", sn}};
-  }
-};
-
-double p95(std::vector<double> v) {
-  if (v.empty()) return 0;
-  std::sort(v.begin(), v.end());
-  return v[std::min(v.size() - 1, static_cast<std::size_t>(0.95 * static_cast<double>(v.size())))];
-}
-
-int node_from_hostname() {
-  char h[256] = {0};
-  ::gethostname(h, sizeof h - 1);
-  std::string s(h);
-  std::string digits;
-  for (auto it = s.rbegin(); it != s.rend() && std::isdigit(static_cast<unsigned char>(*it)); ++it) digits.insert(0, 1, *it);
-  return digits.empty() ? 1 : std::stoi(digits) % 256;
-}
 
 void usage() {
   std::fprintf(stderr,
@@ -132,26 +40,6 @@ void usage() {
       "  tgen-agent traffic sink --iface IF [--dst 198.19.0.0/16|any] [--threads 3] [--cores 1,2,3]\n"
       "        [--duration 0 (= until Ctrl-C)] [--bin-ms 100] [--json OUT] [--quiet]\n"
       "  tgen-agent traffic compare SINK.json SENDER.json...\n");
-}
-
-const std::vector<Cidr> kForbidden = {parse_cidr("192.168.100.0/24"), parse_cidr("10.100.0.0/24")};
-
-void check_subnets(const std::vector<Cidr>& v, const char* what) {
-  for (const auto& c : v) {
-    for (const auto& f : kForbidden)
-      if (c.overlaps(f)) throw std::invalid_argument(std::string(what) + " subnets must not overlap the lab subnets "
-                                                     "192.168.100.0/24 and 10.100.0.0/24 (spec §10.1)");
-    if ((c.net >> 28) >= 0xe) throw std::invalid_argument(std::string(what) + ": no multicast or reserved space");
-  }
-}
-
-std::uint8_t parse_flags(const std::string& s) {
-  if (s == "ack") return 0x18;
-  if (s == "syn") return 0x02;
-  if (s == "synack") return 0x12;
-  if (s == "rst") return 0x04;
-  if (s == "fin") return 0x11;
-  return static_cast<std::uint8_t>(std::stoul(s, nullptr, 0));
 }
 
 void write_json(const std::string& path, const nlohmann::json& j) {
@@ -207,20 +95,7 @@ int cmd_send(int argc, char** argv) {
       c.spec.payload = p == "random" ? Payload::Random : p == "inc" ? Payload::Incrementing : Payload::Zeros;
     }
     else if (a == "--no-marker") c.spec.marker = false;
-    else if (a == "--shape") {
-      const std::string s = val();
-      if (s == "constant") c.shape.shape = Shape::Constant;
-      else if (s.rfind("onoff:", 0) == 0) {
-        c.shape.shape = Shape::OnOff;
-        if (std::sscanf(s.c_str() + 6, "%d/%d", &c.shape.on_ms, &c.shape.off_ms) != 2) throw std::invalid_argument("--shape onoff:ON/OFF");
-      } else if (s.rfind("ramp:", 0) == 0) {
-        c.shape.shape = Shape::Ramp;
-        double f, t, d;
-        if (std::sscanf(s.c_str() + 5, "%lf%%-%lf%%/%lf", &f, &t, &d) != 3 && std::sscanf(s.c_str() + 5, "%lf-%lf/%lf", &f, &t, &d) != 3)
-          throw std::invalid_argument("--shape ramp:FROM%-TO%/SECONDS");
-        c.shape.ramp_from = f / 100; c.shape.ramp_to = t / 100; c.shape.ramp_s = d;
-      } else throw std::invalid_argument("unknown --shape " + s);
-    }
+    else if (a == "--shape") parse_shape(val(), c.shape);
     else if (a == "--node") c.spec.node = std::stoi(val());
     else if (a == "--cores") cores_list = val();
     else if (a == "--at") at_ms = std::stoll(val());
@@ -235,15 +110,7 @@ int cmd_send(int argc, char** argv) {
   if (c.spec.node < 0 || c.spec.node > 255) throw std::invalid_argument("--node must be 0-255");
   check_subnets(c.spec.src, "source");
   check_subnets(c.spec.dst, "destination");
-  // sizes
-  if (size == "imix") c.spec.size_mode = SizeMode::Imix;
-  else if (size.find('-') != std::string::npos) {
-    c.spec.size_mode = SizeMode::Range;
-    if (std::sscanf(size.c_str(), "%d-%d", &c.spec.size_lo, &c.spec.size_hi) != 2) throw std::invalid_argument("--size LO-HI");
-  } else {
-    c.spec.size_mode = SizeMode::Fixed;
-    c.spec.size_lo = std::stoi(size);
-  }
+  parse_size(size, c.spec);
   // cores: a list, or a count taken from the highest cores
   const int ncpu = static_cast<int>(std::max(1L, ::sysconf(_SC_NPROCESSORS_ONLN)));
   if (!cores_list.empty() && cores_list.find(',') == std::string::npos && cores_list.size() <= 2) ncores = std::stoi(cores_list);

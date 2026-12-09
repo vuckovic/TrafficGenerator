@@ -153,3 +153,21 @@ tools/tgen_traffic_test.sh --rate 952M --size 1518 --duration 660      # P6b: AC
 - **IMIX:** the loss is in the sink's receive path, not on the wire or in the switch. It received about 815 Mbit/s L1 (≈ 285 kpps of the 330 kpps offered), its own RX ring dropped nothing, and the 29.7 ms p99 latency points to a long queue before our ring. That fits one core doing all the per‑packet work for the NIC's single RX queue and falling behind at small frames.
 - **Agent 0.5.1:** the sink now records the NIC's RX counters, the per‑CPU softnet counters (processed, dropped, squeezed) and per‑core CPU, and `compare` prints them. That shows where frames are lost.
 - **Test script:** `tools/tgen_traffic_test.sh` turns on RPS on the sink (cores 1–3 by default, `--rps off` to skip) for the run and restores it afterwards.
+
+**Rerun with RPS (2026‑12‑09, agent 0.5.1) — P6b passed:**
+
+| Run | Offered | Received at CMNODE06 | Loss | Sink latency p99 | CPU p95 (max node) |
+|---|---|---|---|---|---|
+| IMIX, 992 Mbit/s L1, 5 senders, 660 s, RPS mask e | 940.4 Mbit/s L2 | best 10 min **940.4** Mbit/s L2 | **0 %** | 1.1 ms | 22 % |
+| 1518 B, 955 Mbit/s L1, 5 senders, 660 s | 942.8 Mbit/s L2 | best 10 min **942.8** Mbit/s L2 | **0 %** | — | ≤ 22 % |
+
+AC2 and AC3 are met. Softnet work spread evenly over cpu1–3 on the sink; the busiest sender core was about 60 %. RPS is now set at boot on every node by `tgen-rps.service` (installed by `services.yml`, mask from `TGEN_RPS_MASK`, default `e`).
+
+## 8. P6c — traffic from the web interface (agent 0.6.0, 2026‑12‑09)
+
+- **Agent:** `/v1/traffic` API (doc 07): one sender or sink job, `TrafficJob` in `dp_job.cpp` (JSON parsing with the same limits as the CLI, 1 s sampling of rates and CPU, result with series). A TX thread error now ends the job with an error instead of the process. The CLI shares the helpers. Watchdog as for BGP runs.
+- **Boot tuning:** `deploy/systemd/tgen-rps.service`.
+- **Controller:** `run_type: "traffic"` (doc 08 §4.1), `traffic.py`; report and gate rows AC2 throughput, AC2 loss, AC3. `routers.per_node` (R1).
+- **Web UI:** Traffic tab with M7 live view, traffic report, R1 (doc 09 §15).
+- **Tested here:** two agents on a veth pair (one in its own network namespace) driven by the controller and the page in Chromium: 200 Mbit/s IMIX, 0 loss, stop mid‑run with 0 loss, the watchdog stopping a sender after 2 s without contact. Unit tests: agent 31 (GTest), controller 36.
+- **Next on the cluster:** the AC2 IMIX preset from the Traffic tab (5 senders → CMNODE06), which should repeat the table above. Then P6d (traffic through the ASR‑920, F11).

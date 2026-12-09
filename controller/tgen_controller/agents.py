@@ -61,3 +61,28 @@ class Agent:
 async def each(agents: list[Agent], fn, *args, return_exceptions: bool = False):
     """Run fn(agent, *args) on every agent concurrently; results in node order."""
     return await asyncio.gather(*(fn(a, *args) for a in agents), return_exceptions=return_exceptions)
+
+
+# ---- traffic (P6c, docs/07 §traffic): one sender or sink job per node, separate from the BGP run
+async def traffic_load(a: Agent, job: dict) -> dict:
+    return await a._req("PUT", "/v1/traffic", job, timeout=15)
+
+
+async def traffic_start(a: Agent, at_ms: int) -> dict:
+    return await a._req("POST", "/v1/traffic/start", {"at_ms": at_ms})
+
+
+async def traffic_stats(a: Agent) -> dict:
+    return await a._req("GET", "/v1/traffic/stats", timeout=3)
+
+
+async def traffic_stop(a: Agent) -> dict:
+    return await a._req("POST", "/v1/traffic/stop", timeout=10)
+
+
+async def traffic_result(a: Agent) -> dict:
+    return await a._req("GET", "/v1/traffic/result", timeout=60)
+
+
+async def traffic_delete(a: Agent) -> dict:
+    return await a._req("DELETE", "/v1/traffic", timeout=20)

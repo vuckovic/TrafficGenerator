@@ -31,6 +31,21 @@ tgen-agent serve --listen 192.168.100.12:7700 --token-file /etc/tgen/agent.token
 
 **Watchdog:** while a run is `running`, every authenticated request counts as a heartbeat. If none arrives for **5 s** (`controller_timeout_s` in the plan), the agent stops the run by itself (spec §10, item 4). The controller polls `stats` every second anyway.
 
+## Traffic (agent 0.6.0, P6c)
+
+One sender or sink job per agent, separate from the BGP run (both can be loaded at once). Doc 11 §8.
+
+| Method and path | Purpose | Answer |
+|---|---|---|
+| `PUT /v1/traffic` | load a job: `{run_id, role: "send"\|"sink", iface?, duration_s, controller_timeout_s, node?, send: {…} \| sink: {…}}`. A sender resolves `next_hop` through ARP (or takes `dst_mac`), checks the rate against link − `reserve_mbps` and opens its TX ring | `200 {state, role, node, dst_mac, threads}` · `409` a job is loaded · `400` invalid or unsafe spec · `500` ring or ARP failure |
+| `POST /v1/traffic/start` | `{at_ms}`: senders start at that wall-clock time; a sink starts listening at once and counts its series from `at_ms` | `202` |
+| `GET /v1/traffic/stats` | the last 1 s sample: `{state, role, t, l2_mbps, l1_mbps, pps, cpu, cpu_core_max, frames, l2_bytes, ring_full?}` | `200` |
+| `POST /v1/traffic/stop` | stop now (a sender also ends by itself after `duration_s`; a sink after `duration_s` + 60 s) | `200` |
+| `GET /v1/traffic/result` | the same JSON as `traffic send|sink --json`, plus `role, run_id, at_ms, cpu_p95, cpu_core_max_p95, cpu_per_core_p95, series`; a sink adds `rx_path` | `200` · `409` not finished |
+| `DELETE /v1/traffic` | stop and free the rings | `200` |
+
+`send` takes the CLI's options as JSON: `rate_l1_bps` or `rate_pps`, `next_hop` or `dst_mac`, `size` (`"imix"`, `64`, `"64-1518"`), `mix` [TCP, UDP, ICMP], `src`, `dst` (string or list), `flows`, `addr`, `tcp_flags`, `sport` ("LO-HI"), `dports`, `dscp`, `ttl`, `payload`, `marker`, `seed`, `ramp_up_s`, `shape`, `threads` or `cores`, `reserve_mbps`. `sink`: `dst` (or `"any"`), `threads`, `cores`, `bin_ms`. The lab subnets are refused as in the CLI (spec §10.1). The watchdog also stops a running traffic job after `controller_timeout_s` without contact. `GET /v1/status` gains `traffic: {state, role, run_id}`.
+
 ## Phases (`POST /v1/run/phase`)
 
 ```json

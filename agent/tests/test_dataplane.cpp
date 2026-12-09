@@ -196,3 +196,59 @@ TEST(DataPlane, RejectsBadSpecs) {
   s.size_lo = 40;
   EXPECT_THROW(FrameBuilder(s, 0, 10), std::invalid_argument);
 }
+
+// ---- P6c: traffic job JSON (PUT /v1/traffic)
+#include "tgen/dp_job.hpp"
+
+TEST(TrafficJob, SenderSpecFromJson) {
+  const auto j = nlohmann::json::parse(R"({"run_id":"r-1","role":"send","duration_s":600,
+    "send":{"rate_l1_bps":190e6,"next_hop":"10.100.0.16","size":"64-1518","mix":[0,100,0],
+            "dst":["198.19.0.0/17","198.19.128.0/17"],"flows":500,"dscp":46,"ttl":32,
+            "shape":"onoff:200/50","ramp_up_s":0,"threads":1,"sport":"2000-3000","dports":[53]}})");
+  const auto s = tgen::dp::job_from_json(j, "eth0", 3);
+  EXPECT_EQ(s.role, "send");
+  EXPECT_EQ(s.iface, "eth0");
+  EXPECT_EQ(s.tx.spec.node, 3);
+  EXPECT_DOUBLE_EQ(s.tx.rate_bps_l1, 190e6);
+  EXPECT_EQ(s.next_hop, "10.100.0.16");
+  EXPECT_EQ(s.tx.spec.size_mode, tgen::dp::SizeMode::Range);
+  EXPECT_EQ(s.tx.spec.pct_udp, 100);
+  EXPECT_EQ(s.tx.spec.dst.size(), 2u);
+  EXPECT_EQ(s.tx.spec.dscp, 46);
+  EXPECT_EQ(s.tx.spec.ttl, 32);
+  EXPECT_EQ(s.tx.shape.shape, tgen::dp::Shape::OnOff);
+  EXPECT_EQ(s.tx.shape.on_ms, 200);
+  EXPECT_EQ(s.tx.spec.sport_lo, 2000);
+  EXPECT_EQ(s.tx.cores.size(), 1u);
+}
+
+TEST(TrafficJob, SinkSpecFromJson) {
+  const auto j = nlohmann::json::parse(R"({"role":"sink","iface":"eth1","sink":{"dst":"any","threads":2,"bin_ms":50}})");
+  const auto s = tgen::dp::job_from_json(j, "eth0", 6);
+  EXPECT_EQ(s.iface, "eth1");
+  EXPECT_TRUE(s.rx.dst.empty());
+  EXPECT_EQ(s.rx.threads, 2);
+  EXPECT_EQ(s.rx.bin_ms, 50);
+}
+
+TEST(TrafficJob, RejectsUnsafeOrBadSpecs) {
+  using tgen::dp::job_from_json;
+  auto bad = [](const char* txt) { return nlohmann::json::parse(txt); };
+  // lab subnet as destination (spec §10.1)
+  EXPECT_THROW(job_from_json(bad(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16","dst":"10.100.0.0/25"}})"), "eth0", 1),
+               std::invalid_argument);
+  // both rates
+  EXPECT_THROW(job_from_json(bad(R"({"role":"send","send":{"rate_l1_bps":1e8,"rate_pps":1000,"next_hop":"10.100.0.16"}})"), "eth0", 1),
+               std::invalid_argument);
+  // mix not 100
+  EXPECT_THROW(job_from_json(bad(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16","mix":[50,40,5]}})"), "eth0", 1),
+               std::invalid_argument);
+  // dscp, ttl, size out of range
+  EXPECT_THROW(job_from_json(bad(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16","dscp":64}})"), "eth0", 1),
+               std::invalid_argument);
+  EXPECT_THROW(job_from_json(bad(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16","ttl":0}})"), "eth0", 1),
+               std::invalid_argument);
+  EXPECT_THROW(job_from_json(bad(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16","size":40}})"), "eth0", 1),
+               std::invalid_argument);
+  EXPECT_THROW(job_from_json(bad(R"({"role":"router"})"), "eth0", 1), std::invalid_argument);
+}
