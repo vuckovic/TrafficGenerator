@@ -129,6 +129,15 @@ class Dut:
     def log(self) -> str:
         raise NotImplementedError
 
+    # P6d: temporary data-plane settings for runs with traffic through the DUT
+    def dataplane_prepare(self, dut_ip: str, pools: list[str], interface: str | None = None) -> dict | None:
+        """Make the DUT safe for test traffic; returns what to undo. None = not supported here."""
+        return None
+
+    def dataplane_restore(self, state: dict) -> list[str]:
+        """Undo dataplane_prepare(); returns what was restored."""
+        return []
+
 
 class LinuxDut(Dut):
     """BIRD / FRR / Quagga on a Linux host: commands may need root (sudo -n)."""

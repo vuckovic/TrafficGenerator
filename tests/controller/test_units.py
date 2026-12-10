@@ -243,3 +243,105 @@ def test_routers_per_node():
     bad = Scenario.model_validate({"dut": DUT, "phases": PRESETS["quick_check"]["phases"], "routers": {"per_node": {"CMNODE06": 3}}})
     with pytest.raises(ValueError, match="not a router node"):
         make_plan(_cfg(), bad, "r-1", "10.100.0.16", 65000, "route_server", {})
+
+
+# ---- P6d: data plane through the DUT, F11
+def _plans():
+    def rt(i, node):
+        return {"name": f"R{i:02d}", "ip": f"10.100.0.{20 + i}", "prefixes": [f"10.{i}.{k}.0/24" for k in range(50)]}
+    return {"CMNODE01": {"routers": [rt(1, "CMNODE01")]},
+            "CMNODE02": {"routers": [rt(2, "CMNODE02"), rt(3, "CMNODE02")]},
+            "CMNODE06": {"routers": []}}
+
+
+def test_dataplane_destinations_interleave_groups():
+    from tgen_controller.dataplane import destinations
+    dst, grp = destinations(_plans(), 4, 1)
+    assert len(dst) == 12 and grp[:3] == [1, 2, 3] and grp == [1, 2, 3] * 4
+    for p, g in zip(dst, grp):
+        assert p.startswith(f"10.{g}.")
+
+
+def test_dataplane_jobs_and_checks():
+    from types import SimpleNamespace
+    from tgen_controller.dataplane import check_dataplane, dataplane_jobs
+    from tgen_controller.scenario import DataPlane
+    dp = DataPlane(rate_mbps=200, dst_per_router=4)
+    w = {"CMNODE01": 0.7, "CMNODE02": 1.0}
+    with pytest.raises(ValueError, match="Router role"):
+        check_dataplane(dp, "route_server", ["CMNODE01", "CMNODE02"], w, {"max_rate_mbps": 1000}, None)
+    with pytest.raises(ValueError, match="port"):
+        check_dataplane(DataPlane(rate_mbps=99), "router", ["CMNODE01"], w, {"max_rate_mbps": 1000}, 100)
+    senders = check_dataplane(dp, "router", ["CMNODE01", "CMNODE02"], w, {"max_rate_mbps": 1000}, 1000)
+    jobs = dataplane_jobs("r-1", dp, _plans(), senders, w, "10.100.0.200", 600, None)
+    assert set(jobs) == {"CMNODE01", "CMNODE02"}                     # no routers on CMNODE06: no jobs
+    sink, send = jobs["CMNODE02"]
+    assert sink["role"] == "sink" and sink["sink"]["dst"] == "any"
+    s = send["send"]
+    assert s["next_hop"] == "10.100.0.200" and len(s["dst"]) == len(s["dst_group"]) == 12
+    assert all(x.startswith("10.2.") or x.startswith("10.3.") for x in s["src"])
+    tot = sum(j[1]["send"]["rate_l1_bps"] for j in jobs.values())
+    assert abs(tot - 200e6) < 1
+    assert jobs["CMNODE01"][1]["send"]["rate_l1_bps"] < jobs["CMNODE02"][1]["send"]["rate_l1_bps"]
+    assert SimpleNamespace  # noqa
+
+
+def test_f11_blackhole_and_convergence():
+    sys.path.insert(0, str(REPO / "tools"))
+    from tgen.f11 import evaluate
+    t0_ns = 1_000_000 * 1_000_000_000          # 1e6 s
+    t0 = t0_ns // 1_000_000
+    n = 600                                     # 60 s of 100 ms bins
+    g1 = [50] * n
+    g2 = [50] * n
+    for i in range(300, 345):                   # R01 flapped at 30 s: 4.5 s without frames
+        g1[i] = 0
+    g1[345] = 25                                # half a bin on the way back
+    sinks = {"CMNODE01": {"t_start_ns": t0_ns, "bin_ms": 100, "bins": {"2.1": g1}},
+             "CMNODE02": {"t_start_ns": t0_ns, "bin_ms": 100, "bins": {"1.2": g2}}}
+    phases = [{"idx": 3, "type": "flap", "at_ms": t0 + 30_000, "params": {"selected": ["R01"], "kind": "reset"}}]
+    routers = [{"name": "R01", "node": "CMNODE01"}, {"name": "R02", "node": "CMNODE02"}]
+    r = evaluate(sinks, phases, routers, t0 + 1000, t0 + 60_000, fig_t0_ms=t0)
+    e = r["events"][0]
+    assert e["kind"] == "flap" and e["routers"] == ["R01"] and e["t_s"] == 30.0
+    g = e["groups"][0]
+    assert g["router"] == "R01" and g["baseline_pps"] == 500.0
+    assert g["blackhole_s"] == 4.5
+    assert g["loss_convergence_s"] == 4.55                  # 2275 frames lost / 500 pps
+    assert 4.5 <= g["convergence_s"] <= 5.5 and g["recovered"]
+    assert e["collateral_lost"] == 0
+    names = [ln["name"] for ln in r["figure"]["lines"]]
+    assert names == ["R01", "others"]
+
+
+def test_f11_withdraw_not_recovered():
+    sys.path.insert(0, str(REPO / "tools"))
+    from tgen.f11 import evaluate
+    t0_ns = 2_000_000 * 1_000_000_000
+    t0 = t0_ns // 1_000_000
+    g = [40] * 200 + [0] * 200
+    sinks = {"CMNODE01": {"t_start_ns": t0_ns, "bin_ms": 100, "bins": {"2.1": g, "2.2": list(g)}}}
+    phases = [{"idx": 4, "type": "withdraw", "at_ms": t0 + 20_000, "params": {}}]
+    r = evaluate(sinks, phases, [{"name": "R01", "node": "A"}, {"name": "R02", "node": "A"}], t0, t0 + 40_000)
+    e = r["events"][0]
+    assert e["routers"] == [] and len(e["groups"]) == 2
+    assert e["not_recovered"] == ["R01", "R02"] and e["convergence_max_s"] is None
+    assert e["blackhole_max_s"] >= 19.0
+
+
+def test_cisco_dataplane_settings_are_undone():
+    sys.path.insert(0, str(REPO / "tools"))
+    from tgen.dut.cisco import Cisco
+    d = Cisco.__new__(Cisco)
+    sent = []
+    outs = {"show running-config interface Gi0/0/1": "interface GigabitEthernet0/0/1\n ip address 10.100.0.200 255.255.255.0\n",
+            "show running-config interface Null0": "interface Null0\n no ip unreachables\n",
+            "show running-config | include ^ip route": "ip route 192.168.51.0 255.255.255.0 GigabitEthernet0/0/23\n"}
+    d.cmd = lambda c, timeout=60: outs[c]
+    d._config = lambda lines: sent.append(list(lines))
+    st = d.dataplane_prepare("10.100.0.200", ["10.0.0.0/8"], "Gi0/0/1")
+    assert sent[0] == ["interface Gi0/0/1", " no ip redirects", "ip route 10.0.0.0 255.0.0.0 Null0 254 name tgen-discard"]
+    assert st["redirects"] and not st["unreachables"]          # Null0 already had it: left alone
+    done = d.dataplane_restore(st)
+    assert sent[1] == ["interface Gi0/0/1", " ip redirects", "no ip route 10.0.0.0 255.0.0.0 Null0 254"]
+    assert len(done) == 2

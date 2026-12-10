@@ -25,6 +25,7 @@ from .health import Health
 from .scenario import DEFAULT_TIMEOUT, Scenario, expand_churn
 from .settings import Settings
 from .store import Store, now_ms
+from .dataplane import DataPlaneMixin
 from .traffic import TrafficMixin, check_traffic, traffic_report, traffic_summary_text
 
 LEAD_MS = 1000          # phases are scheduled this far ahead, so every node switches at the same moment
@@ -86,9 +87,11 @@ class Ctx:
     snmp_last: dict = field(default_factory=dict)
     snmp_failing: bool = False
     traffic_last_t: dict = field(default_factory=dict)  # traffic: node -> t of its last shown sample
+    dp_agents: list = field(default_factory=list)         # P6d: nodes with data-plane jobs
+    dp_prev_tx: int = 0
 
 
-class Engine(TrafficMixin):
+class Engine(TrafficMixin, DataPlaneMixin):
     def __init__(self, cfg: Settings, store: Store, health: Health, hub):
         self.cfg, self.store, self.health, self.hub = cfg, store, health, hub
         self.client = httpx.AsyncClient()
@@ -153,6 +156,9 @@ class Engine(TrafficMixin):
             await self._traffic_stop_all(c, senders_only=True)   # the sink stops in _traffic_finish
         else:
             await each(c.agents, lambda a: asyncio.wait_for(a.stop(), 1.5), return_exceptions=True)
+            if c.dp_agents:   # P6d: the senders now, the sinks in _finish
+                from .agents import traffic_stop
+                await each(c.dp_agents, lambda a: asyncio.wait_for(traffic_stop(a, "send"), 1.5), return_exceptions=True)
         return True
 
     async def cluster(self) -> list[dict]:
@@ -268,6 +274,8 @@ class Engine(TrafficMixin):
             import ipaddress
             if not any(ipaddress.ip_address(dut_ip) in ipaddress.ip_network(n, strict=False) for n in allow):
                 raise RuntimeError(f"DUT address {dut_ip} is not in the allowed subnets ({', '.join(allow)})")
+        if sc.dataplane and role != "router":
+            raise RuntimeError(f"data-plane traffic needs the DUT in the Router role (it is {role})")
         routes = sc.routers.total * sc.routers.prefixes
         if info["max_routes"] and routes > info["max_routes"]:
             raise RuntimeError(f"{routes} routes is above the route limit of {info['max_routes']} for {info['label']}")
@@ -316,6 +324,8 @@ class Engine(TrafficMixin):
         self._check_stop()
         await each(c.agents, lambda a: a.load(c.plans[a.node.name]))
         self._event("plan", "info", f"plans loaded on {len(c.agents)} agents")
+        if sc.dataplane:
+            await self._dp_prepare(c, dut_ip, role)
 
     # ------------------------------------------------------------------ phases
     async def _send(self, c: Ctx, typ: str, params: dict, at_ms: int | None = None) -> int:
@@ -378,6 +388,8 @@ class Engine(TrafficMixin):
                 await self._send(c, "steady", {})          # stops churn before the next phase
                 self.store.phase_end(c.id, i, now_ms())
                 continue
+            if p.type == "teardown" and c.dp_agents:
+                await self._dp_stop(c, "before teardown")
             at = await self._send(c, p.type, params)
             c.phase_info = {k: v for k, v in params.items() if k != "routers"} | (
                 {"routers": len(params["routers"])} if "routers" in params else {})
@@ -394,11 +406,16 @@ class Engine(TrafficMixin):
                 await self._wait(c, lambda s: s["sessions"].get("Established", 0) >= total, to, "all sessions Established")
             elif p.type == "announce":
                 await self._wait(c, lambda s: s["converged"] >= total, to, "initial convergence")
+                if c.dp_agents and not c.times.get("dp_start_at"):
+                    self.store.phase_end(c.id, i, now_ms())
+                    await self._dp_start(c)      # waits for the F11 baseline
+                    continue
             elif p.type in ("withdraw", "teardown"):
                 await self._wait(c, lambda s: s["routes_held"] == 0, to, "all routes withdrawn")
             else:                                            # steady, flap
                 await self._sleep(p.duration_s)
             self.store.phase_end(c.id, i, now_ms())
+        await self._dp_stop(c, "end of the phases")
         # end: Cease and close, after a grace period
         at = await self._send(c, "end", {}, now_ms() + END_GRACE_MS)
         c.times["end_at"] = at
@@ -474,6 +491,11 @@ class Engine(TrafficMixin):
                 "resets": agg["resets"], "planned_resets": agg["planned_resets"], "looped_rx": agg["looped_rx"],
                 "nodes": nodes, "routers": sorted(routers), "dut_port": self._port_live(c, rate("bytes_rx")),
                 "dut_load": c.dut_load or None, "dut_snmp": c.snmp_last or None}
+        if c.dp_agents:
+            try:
+                tick["dataplane"] = await self._dp_live(c)
+            except Exception as e:  # noqa: BLE001
+                tick["dataplane"] = {"error": str(e)[:200]}
         c.prev = {**agg, "t_ms": t}
         c.last = agg
         if agg["resets"] > (prev.get("resets", 0) if prev else 0):
@@ -580,6 +602,11 @@ class Engine(TrafficMixin):
     async def _finish(self, c: Ctx, state: str, error: str | None) -> None:
         self._state("finishing")
         results = []
+        if c.dp_agents:
+            try:
+                await self._dp_finish(c)
+            except Exception as e:  # noqa: BLE001
+                self._event("result", "warning", f"data-plane results: {e}")
         if c.agents:
             # anything still running is stopped; results are collected from every agent that has one
             st = await each(c.agents, lambda a: a.status(), return_exceptions=True)
@@ -598,7 +625,8 @@ class Engine(TrafficMixin):
         summary = None
         if results and c.times.get("announce_at"):
             c.meta["timing"] = {"establish_at": c.times.get("establish_at"), "announce_at": c.times["announce_at"],
-                                "withdraw_at": c.times.get("withdraw_at"), "end_at": c.times.get("end_at", now_ms())}
+                                "withdraw_at": c.times.get("withdraw_at"), "end_at": c.times.get("end_at", now_ms()),
+                                "dp_start_at": c.times.get("dp_start_at"), "dp_stop_at": c.times.get("dp_stop_at")}
             (c.dir / "meta.json").write_text(json.dumps(c.meta))
             cpu = {n: _pct(v, 0.95) for n, v in c.node_cpu.items() if v}
             try:
@@ -634,6 +662,13 @@ class Engine(TrafficMixin):
                 c.dut_info["port_errors"] = interface_delta(pb, pa)
             except Exception as e:  # noqa: BLE001
                 self.store.event(c.id, "dut", "warning", f"port counters after the run: {e}")
+        if c.dut_info.get("dataplane"):
+            try:
+                done = dut.dataplane_restore(c.dut_info["dataplane"])
+                self.store.event(c.id, "dut", "info", "DUT data-plane settings restored" + (": " + "; ".join(done) if done else ""))
+                c.dut_info["dataplane"]["restored"] = True
+            except Exception as e:  # noqa: BLE001
+                self.store.event(c.id, "dut", "error", f"could not restore the DUT data-plane settings {c.dut_info['dataplane']}: {e}")
         if c.dut_info.get("configured") and not c.sc.dut.keep_config:
             try:
                 dut.remove()
@@ -767,6 +802,14 @@ def analyse(rdir: str, cpu: dict, dut_info: dict, health_max: dict, state: str,
         rep["gate"].append({"name": n, "passed": p_, "detail": det})
     except Exception as e:  # noqa: BLE001
         (d / "dutlog-error.txt").write_text(f"{e.__class__.__name__}: {e}\n")
+    dp_fig = None
+    if meta.get("dataplane") and list(d.glob("traffic-sink-*.json")):   # P6d: data plane + F11
+        try:
+            rep["dataplane"] = dataplane_report(d, meta, phases or [])
+            dp_fig = rep["dataplane"].pop("figure")
+            rep["gate"] += dataplane_gate(rep["dataplane"])
+        except Exception as e:  # noqa: BLE001
+            (d / "f11-error.txt").write_text(f"{e.__class__.__name__}: {e}\n")
     (d / "report.json").write_text(json.dumps(rep, indent=1))
     try:   # figures F1-F12 for the report page (P4); a failure here never loses the report
         from tgen.figures import build
@@ -783,6 +826,8 @@ def analyse(rdir: str, cpu: dict, dut_info: dict, health_max: dict, state: str,
             figs["f9"]["dut_log"] = evs
             figs["f9"]["dut_log_platform"] = dl.get("platform")
             figs["f9"]["dut_log_offset_s"] = dl.get("offset_s")
+        if dp_fig:
+            figs["f11"] = dp_fig
         (d / "figures.json").write_text(json.dumps(figs, separators=(",", ":")))
     except Exception as e:  # noqa: BLE001
         (d / "figures-error.txt").write_text(f"{e.__class__.__name__}: {e}\n")
@@ -805,4 +850,56 @@ def analyse(rdir: str, cpu: dict, dut_info: dict, health_max: dict, state: str,
             "latency_p50_ms": la["p50"], "latency_p99_ms": la["p99"],
             "dut_output_prefixes_s": do.get("prefixes_per_s"), "missing": rep["correctness"]["missing_routes"],
             "resets": s["resets"], "gate": rep["gate"], "gate_ok": all(x["passed"] is not False for x in rep["gate"]),
-            "controller_health_max": health_max, "cpu_node_p95": cpu}
+            "controller_health_max": health_max, "cpu_node_p95": cpu,
+            "dataplane": ({"loss_pct": rep["dataplane"]["loss_pct"], "rx_l2_mbps": rep["dataplane"]["rx_l2_mbps"],
+                           "blackhole_max_s": max((e["blackhole_max_s"] or 0 for e in rep["dataplane"]["f11"]["events"]),
+                                                  default=None)} if rep.get("dataplane") else None)}
+
+
+def dataplane_report(d: Path, meta: dict, phases: list) -> dict:
+    """P6d: offered/delivered totals per sender and sink, and F11 per event and group."""
+    from tgen.f11 import evaluate
+    dp = meta["dataplane"]
+    sinks = {p.stem.removeprefix("traffic-sink-"): json.loads(p.read_text()) for p in sorted(d.glob("traffic-sink-*.json"))}
+    sends = {p.stem.removeprefix("traffic-send-"): json.loads(p.read_text()) for p in sorted(d.glob("traffic-send-*.json"))}
+    sent = sum(r.get("frames", 0) for r in sends.values())
+    got = sum(r.get("frames", 0) for r in sinks.values())
+    start = dp.get("start_at") or meta["timing"].get("dp_start_at")
+    stop = dp.get("stop_at") or meta["timing"].get("dp_stop_at") or meta["timing"]["end_at"]
+    f11 = evaluate(sinks, phases, meta["routers"], start, stop, settle_s=1.0, fig_t0_ms=meta["timing"]["establish_at"])
+    f11["figure"]["rows"] = [[e["t_s"], e["kind"], g["router"], g["blackhole_s"], g["convergence_s"],
+                              g["loss_convergence_s"], g["baseline_pps"], g["recovered"]]
+                             for e in f11["events"] for g in e["groups"]][:200]
+    lat = [r.get("latency_us") or {} for r in sinks.values()]
+    return {"rate_mbps": dp.get("rate_mbps"), "size": dp.get("size"), "senders": dp.get("senders"),
+            "sinks": dp.get("sinks"), "destinations": dp.get("destinations"),
+            "duration_s": round((stop - start) / 1000, 1) if start else None,
+            "sent": sent, "received": got, "lost": max(0, sent - got),
+            "loss_pct": round(100 * max(0, sent - got) / sent, 4) if sent else None,
+            "tx_l2_mbps": round(sum(r.get("l2_mbps", 0) for r in sends.values()), 1),
+            "rx_l2_mbps": round(sum(r.get("l2_mbps", 0) for r in sinks.values()), 1),
+            "latency_p99_us_max": max((x.get("p99") for x in lat if x.get("p99") is not None), default=None),
+            "reordered": sum(r.get("reordered", 0) or 0 for r in sinks.values()),
+            "per_node": [{"node": n, "sent": (sends.get(n) or {}).get("frames"), "received": sinks[n].get("frames"),
+                          "cpu_send_p95": (sends.get(n) or {}).get("cpu_p95"), "cpu_sink_p95": sinks[n].get("cpu_p95"),
+                          "error": (sends.get(n) or {}).get("error")} for n in sinks],
+            "f11": {k: v for k, v in f11.items() if k != "figure"}, "figure": f11["figure"]}
+
+
+def dataplane_gate(dp: dict) -> list[dict]:
+    """INFO rows (doc 11 §2.4): the data plane overall, and each flap / withdraw."""
+    rows = [{"name": "data plane", "passed": None,
+             "detail": f"{dp['sent']:,} frames sent, {dp['received']:,} delivered, {dp['lost']:,} lost "
+                       f"({dp['loss_pct']} %), incl. the blackholes below"}]
+    for e in dp["f11"]["events"]:
+        who = ", ".join(e["routers"]) if e["routers"] else "all routers"
+        nr = f"; not recovered: {', '.join(e['not_recovered'])}" if e["not_recovered"] else ""
+        rows.append({"name": f"F11 {e['kind']} at {e['t_s']:.0f} s ({who})", "passed": None,
+                     "detail": f"blackhole max {e['blackhole_max_s']} s, convergence max "
+                               f"{'not reached' if e['convergence_max_s'] is None else str(e['convergence_max_s']) + ' s'}, "
+                               f"loss-derived max {e['loss_convergence_max_s']} s{nr}; other groups lost "
+                               f"{e['collateral_lost']:,} frames"})
+    if any(n.get("error") for n in dp["per_node"]):
+        rows.append({"name": "data-plane senders", "passed": False,
+                     "detail": "; ".join(f"{n['node']}: {n['error']}" for n in dp["per_node"] if n.get("error"))})
+    return rows

@@ -136,6 +136,31 @@ class Traffic(BaseModel):
         return self
 
 
+class DataPlane(BaseModel):
+    """P6d: data-plane traffic through the DUT during a BGP run (Router role, doc 11 §2.3-2.4).
+    Every router node sends towards the other routers' prefixes via the DUT and counts what
+    arrives for its own routers; F11 measures the blackhole around flaps and withdrawals."""
+    rate_mbps: float = Field(100, gt=0)                # total L1, split by node weight
+    split: Literal["weighted", "equal"] = "weighted"
+    senders: list[str] | None = None                   # None = every router node
+    size: str = "imix"
+    mix: list[int] = [0, 100, 0]                       # TCP / UDP / ICMP %
+    dst_per_router: int = Field(8, ge=1, le=256)       # sampled destination prefixes per receiving router
+    flows: int = Field(10_000, ge=1, le=1_000_000)
+    dscp: int = Field(0, ge=0, le=63)
+    ttl: int = Field(64, ge=2, le=255)
+    threads: int = Field(1, ge=1, le=4)
+    sink_threads: int = Field(2, ge=1, le=4)
+    settle_s: float = Field(5, ge=1, le=120)           # baseline before the next phase starts
+    seed: int = 1
+
+    @model_validator(mode="after")
+    def _check(self):
+        if len(self.mix) != 3 or min(self.mix) < 0 or sum(self.mix) != 100:
+            raise ValueError("data plane: the TCP/UDP/ICMP mix must add up to 100 %")
+        return self
+
+
 class Limits(BaseModel):
     max_duration_s: float = Field(3600, gt=0)
 
@@ -147,6 +172,7 @@ class Scenario(BaseModel):
     routers: Routers = Routers()
     phases: list[Phase] = []
     traffic: Traffic | None = None
+    dataplane: DataPlane | None = None                 # P6d: BGP run with traffic through the DUT
     limits: Limits = Limits()
 
     @model_validator(mode="after")

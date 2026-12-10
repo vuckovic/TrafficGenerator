@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -61,7 +62,28 @@ struct Agent {
   std::vector<std::string> addresses;  // /32s we added (removed on DELETE)
   std::string iface;
   std::atomic<std::int64_t> last_seen_ns{0};
-  std::unique_ptr<dp::TrafficJob> traffic;   // P6c: one sender or sink job, independent of the BGP run
+  // P6c/P6d: traffic jobs by role ("send", "sink"), independent of the BGP run. A node can hold both
+  // (router role: it sends towards other routers' prefixes and receives towards its own).
+  std::map<std::string, std::unique_ptr<dp::TrafficJob>> traffic;
+
+  bool traffic_running() const {
+    for (const auto& [r, j] : traffic)
+      if (j->state() == "running") return true;
+    return false;
+  }
+  nlohmann::json traffic_status() const {
+    if (traffic.empty()) return {{"state", "idle"}};
+    // one job: its fields (P6c shape); several: the most active state, and each job
+    nlohmann::json jobs = nlohmann::json::object();
+    std::string st = "finished";
+    for (const auto& [r, j] : traffic) {
+      jobs[r] = {{"state", j->state()}, {"run_id", j->spec().run_id}};
+      if (j->state() == "running" || (j->state() == "loaded" && st != "running")) st = j->state();
+    }
+    const auto& first = *traffic.begin()->second;
+    return {{"state", st}, {"role", traffic.size() == 1 ? first.spec().role : "both"},
+            {"run_id", first.spec().run_id}, {"jobs", jobs}};
+  }
 
   void remove_addresses() {
     for (const auto& a : addresses) run_cmd({ip_tool(), "addr", "del", a + "/32", "dev", iface});
@@ -200,9 +222,7 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
                      {"run_id", ag.run ? ag.run->plan().run_id : ""}, {"now_ms", now_ns() / 1'000'000},
                      {"routers", ag.run ? ag.run->routers() : 0}, {"sessions", by_state},
                      {"cores", std::thread::hardware_concurrency()},
-                     {"traffic", ag.traffic ? json{{"state", ag.traffic->state()}, {"role", ag.traffic->spec().role},
-                                                   {"run_id", ag.traffic->spec().run_id}}
-                                            : json{{"state", "idle"}}},
+                     {"traffic", ag.traffic_status()},
                      {"host", host_info(ag.default_iface)}});
   });
 
@@ -212,7 +232,7 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
     std::lock_guard lk(ag.m);
     if (ag.state == "running" || ag.state == "loaded")
       return reply(res, 409, {{"error", "a run is " + ag.state}});
-    if (ag.traffic && ag.traffic->state() == "running") return reply(res, 409, {{"error", "traffic is running"}});
+    if (ag.traffic_running()) return reply(res, 409, {{"error", "traffic is running"}});
     restart = true;
     reply(res, 202, {{"restarting", true}});
     std::thread([&svr] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); svr.stop(); }).detach();
@@ -315,67 +335,105 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
     reply(res, 200, {{"state", ag.state}});
   });
 
-  // ---- traffic (P6c, docs/07-agent-api.md §traffic): one sender or sink job
+  // ---- traffic (P6c/P6d, docs/07-agent-api.md §traffic): a sender and/or a sink job.
+  // Every call but PUT takes ?role=send|sink; without it, it applies to the only job (or to all jobs for
+  // start, stop and DELETE). stats and result answer one job, or {"send": …, "sink": …} when both are loaded
+  // and no role is given.
+  auto pick = [&](const httplib::Request& req, std::vector<dp::TrafficJob*>& out, std::string& err) {
+    const std::string role = req.has_param("role") ? req.get_param_value("role") : "";
+    if (!role.empty()) {
+      const auto it = ag.traffic.find(role);
+      if (it == ag.traffic.end()) { err = "no " + role + " traffic job loaded"; return false; }
+      out.push_back(it->second.get());
+      return true;
+    }
+    if (ag.traffic.empty()) { err = "no traffic job loaded"; return false; }
+    for (auto& [r, j] : ag.traffic) out.push_back(j.get());
+    return true;
+  };
+  auto per_role = [&](const std::vector<dp::TrafficJob*>& jobs, auto fn) {
+    if (jobs.size() == 1) return fn(*jobs[0]);
+    json r = json::object();
+    for (auto* j : jobs) r[j->spec().role] = fn(*j);
+    return r;
+  };
+
   svr.Put("/v1/traffic", [&](const httplib::Request& req, httplib::Response& res) {
     std::lock_guard lk(ag.m);
-    if (ag.traffic) return reply(res, 409, {{"error", "a traffic job is loaded (" + ag.traffic->state() + "); DELETE /v1/traffic first"}});
     try {
       auto spec = dp::job_from_json(json::parse(req.body), ag.default_iface, dp::node_from_hostname());
       const std::string role = spec.role;
-      ag.traffic = std::make_unique<dp::TrafficJob>(std::move(spec));
+      if (ag.traffic.count(role))
+        return reply(res, 409, {{"error", "a " + role + " traffic job is loaded (" + ag.traffic[role]->state() +
+                                              "); DELETE /v1/traffic first"}});
+      auto job = std::make_unique<dp::TrafficJob>(std::move(spec));
       json r = {{"state", "loaded"}, {"role", role}};
       if (role == "send") {
-        r["node"] = ag.traffic->spec().tx.spec.node;
-        r["dst_mac"] = dp::format_mac(ag.traffic->spec().tx.spec.dst_mac);
-        r["threads"] = ag.traffic->spec().tx.cores.size();
+        r["node"] = job->spec().tx.spec.node;
+        r["dst_mac"] = dp::format_mac(job->spec().tx.spec.dst_mac);
+        r["threads"] = job->spec().tx.cores.size();
+        r["destinations"] = job->spec().tx.spec.dst.size();
       }
-      std::fprintf(stderr, "traffic %s loaded (%s)\n", ag.traffic->spec().run_id.c_str(), role.c_str());
+      std::fprintf(stderr, "traffic %s loaded (%s)\n", job->spec().run_id.c_str(), role.c_str());
+      ag.traffic[role] = std::move(job);
       reply(res, 200, r);
     } catch (const std::invalid_argument& e) {
       reply(res, 400, {{"error", std::string("traffic: ") + e.what()}});
     } catch (const std::exception& e) {
-      ag.traffic.reset();
       reply(res, 500, {{"error", std::string("traffic: ") + e.what()}});
     }
   });
 
   svr.Post("/v1/traffic/start", [&](const httplib::Request& req, httplib::Response& res) {
     std::lock_guard lk(ag.m);
-    if (!ag.traffic || ag.traffic->state() != "loaded") return reply(res, 409, {{"error", "no traffic job loaded"}});
+    std::vector<dp::TrafficJob*> jobs;
+    std::string err;
+    if (!pick(req, jobs, err)) return reply(res, 409, {{"error", err}});
     try {
       const json j = req.body.empty() ? json::object() : json::parse(req.body);
       const std::int64_t at_ms = j.value("at_ms", std::int64_t{0});
-      ag.traffic->start(at_ms * 1'000'000);
-      reply(res, 202, {{"state", "running"}, {"at_ms", at_ms}});
+      int n = 0;
+      for (auto* job : jobs)
+        if (job->state() == "loaded") { job->start(at_ms * 1'000'000); ++n; }
+      if (!n) return reply(res, 409, {{"error", "no loaded traffic job to start"}});
+      reply(res, 202, {{"state", "running"}, {"at_ms", at_ms}, {"started", n}});
     } catch (const std::exception& e) {
       reply(res, 400, {{"error", e.what()}});
     }
   });
 
-  svr.Get("/v1/traffic/stats", [&](const httplib::Request&, httplib::Response& res) {
+  svr.Get("/v1/traffic/stats", [&](const httplib::Request& req, httplib::Response& res) {
     std::lock_guard lk(ag.m);
-    if (!ag.traffic) return reply(res, 409, {{"error", "no traffic job loaded"}});
-    reply(res, 200, ag.traffic->stats());
+    std::vector<dp::TrafficJob*> jobs;
+    std::string err;
+    if (!pick(req, jobs, err)) return reply(res, 409, {{"error", err}});
+    reply(res, 200, per_role(jobs, [](dp::TrafficJob& j) { return j.stats(); }));
   });
 
-  svr.Post("/v1/traffic/stop", [&](const httplib::Request&, httplib::Response& res) {
+  svr.Post("/v1/traffic/stop", [&](const httplib::Request& req, httplib::Response& res) {
     std::lock_guard lk(ag.m);
-    if (!ag.traffic) return reply(res, 409, {{"error", "no traffic job loaded"}});
-    ag.traffic->stop();
-    reply(res, 200, {{"state", ag.traffic->state()}});
+    std::vector<dp::TrafficJob*> jobs;
+    std::string err;
+    if (!pick(req, jobs, err)) return reply(res, 409, {{"error", err}});
+    for (auto* j : jobs) j->stop();
+    reply(res, 200, per_role(jobs, [](dp::TrafficJob& j) { return json{{"state", j.state()}}; }));
   });
 
-  svr.Get("/v1/traffic/result", [&](const httplib::Request&, httplib::Response& res) {
+  svr.Get("/v1/traffic/result", [&](const httplib::Request& req, httplib::Response& res) {
     std::lock_guard lk(ag.m);
-    if (!ag.traffic) return reply(res, 409, {{"error", "no traffic job loaded"}});
-    if (ag.traffic->state() != "finished") return reply(res, 409, {{"error", "traffic job " + ag.traffic->state()}});
-    reply(res, 200, ag.traffic->result());
+    std::vector<dp::TrafficJob*> jobs;
+    std::string err;
+    if (!pick(req, jobs, err)) return reply(res, 409, {{"error", err}});
+    for (auto* j : jobs)
+      if (j->state() != "finished") return reply(res, 409, {{"error", j->spec().role + " traffic job " + j->state()}});
+    reply(res, 200, per_role(jobs, [](dp::TrafficJob& j) { return j.result(); }));
   });
 
-  svr.Delete("/v1/traffic", [&](const httplib::Request&, httplib::Response& res) {
+  svr.Delete("/v1/traffic", [&](const httplib::Request& req, httplib::Response& res) {
     std::lock_guard lk(ag.m);
-    ag.traffic.reset();   // stops and joins
-    reply(res, 200, {{"state", "idle"}});
+    if (req.has_param("role")) ag.traffic.erase(req.get_param_value("role"));   // stops and joins
+    else ag.traffic.clear();
+    reply(res, 200, ag.traffic_status());
   });
 
   // watchdog: a running run without controller contact stops by itself (spec §10)
@@ -385,10 +443,12 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
       std::this_thread::sleep_for(std::chrono::milliseconds(250));
       std::lock_guard lk(ag.m);
       const double idle_s = static_cast<double>(now_ns() - ag.last_seen_ns) / 1e9;
-      if (ag.traffic && ag.traffic->state() == "running" && idle_s > ag.traffic->spec().controller_timeout_s) {
-        std::fprintf(stderr, "watchdog: no contact with the controller for %.1f s - stopping the traffic\n", idle_s);
-        ag.traffic->stop();
-      }
+      for (auto& [role, j] : ag.traffic)
+        if (j->state() == "running" && idle_s > j->spec().controller_timeout_s) {
+          std::fprintf(stderr, "watchdog: no contact with the controller for %.1f s - stopping the %s traffic\n", idle_s,
+                       role.c_str());
+          j->stop();
+        }
       if (!ag.run || ag.state != "running") continue;
       if (idle_s > ag.run->plan().controller_timeout_s) {
         std::fprintf(stderr, "watchdog: no contact with the controller for %.1f s - stopping the run\n", idle_s);
@@ -403,7 +463,7 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
   quit = true;
   {
     std::lock_guard lk(ag.m);
-    ag.traffic.reset();
+    ag.traffic.clear();
   }
   if (restart) {
     std::lock_guard lk(ag.m);

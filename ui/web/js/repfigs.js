@@ -122,7 +122,25 @@ export function renderFigures(host, f, phaseName) {
       xfmt: mmss, yfmt: (v) => num(v, 1), y2fmt: (v) => num(v), ymin: 0, xlabel: t("fig.time"), ylabel: "Mb/s", y2label: t("fig.f10s.upd") }));
   }
 
-  add(note("F11", t("fig.f11"), t("fig.f11.none")));
+  if (f.f11 && f.f11.lines && f.f11.lines.length) {   // P6d: delivered packets/s per receiving router
+    const f11 = f.f11;
+    const sec = lineFig({ fid: "F11", name: "F11-dataplane", title: t("fig.f11"), caption: t("fig.f11.cap", { res: num(f11.resolution_s, 1) }), zoom: true, phases,
+      series: f11.lines.map((l, i) => ({ name: l.group === null ? t("fig.f11.others", { n: l.mean_of }) : l.name,
+        color: l.group === null ? C.grey : PALETTE[i % PALETTE.length], dash: l.group === null ? "4 3" : undefined, pts: l.pts })),
+      xfmt: mmss, yfmt: (v) => num(v), ymin: 0, xlabel: t("fig.time"), ylabel: t("fig.f11.y") });
+    if ((f11.rows || []).length) {
+      const s1 = (v) => (v === null || v === undefined ? "—" : num(v, 1) + " s");
+      const tb = el("table", {}, el("thead", {}, el("tr", {}, ...["fig.f11.c.event", "fig.f11.c.router", "fig.f11.c.blackhole", "fig.f11.c.conv", "fig.f11.c.lossconv", "fig.f11.c.base"]
+        .map((k) => el("th", { class: "th", text: t(k) })))));
+      const body = el("tbody");
+      f11.rows.forEach((r) => body.append(el("tr", {}, el("td", { class: "td mono", text: `${mmss(r[0])} ${r[1]}` }), el("td", { class: "td mono", text: r[2] }),
+        el("td", { class: "td mono", text: s1(r[3]) }), el("td", { class: "td mono", text: r[7] === false ? t("fig.f11.not_recovered") : s1(r[4]) }),
+        el("td", { class: "td mono", text: s1(r[5]) }), el("td", { class: "td mono", text: rate(r[6]) }))));
+      tb.append(body);
+      sec.querySelector(".fig-below").append(el("div", { class: "tbl-box" }, tb));
+    }
+    add(sec);
+  } else add(note("F11", t("fig.f11"), t("fig.f11.none")));
 
   // F12 generator health
   const nodes = Object.keys(f.f12.nodes || {});

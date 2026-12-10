@@ -233,7 +233,17 @@ JobSpec job_from_json(const json& j, const std::string& default_iface, int node)
     p.src = cidrs(t.value("src", json("198.18.0.0/16")));
     p.dst = cidrs(t.value("dst", json("198.19.0.0/16")));
     if (p.src.empty() || p.dst.empty()) throw std::invalid_argument("src and dst need at least one subnet");
-    if (p.dst.size() > 64) throw std::invalid_argument("at most 64 destination subnets");
+    if (t.contains("dst_group")) {   // P6d: scenario prefixes, each with its group (receiving router)
+      for (const auto& g : t["dst_group"]) {
+        const int v = g.get<int>();
+        range("dst_group", v, 0, 65535);
+        p.dst_group.push_back(static_cast<std::uint16_t>(v));
+      }
+      if (p.dst_group.size() != p.dst.size()) throw std::invalid_argument("dst_group needs one group per dst prefix");
+      if (p.dst.size() > 65535) throw std::invalid_argument("at most 65535 destination prefixes");
+    } else if (p.dst.size() > 64) {
+      throw std::invalid_argument("at most 64 destination subnets");
+    }
     check_subnets(p.src, "source");
     check_subnets(p.dst, "destination");
     p.random_addr = t.value("addr", "random") != "seq";

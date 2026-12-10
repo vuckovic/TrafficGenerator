@@ -185,6 +185,8 @@ FrameBuilder::FrameBuilder(const TrafficSpec& spec, int first_flow, int n_flows)
   if (spec_.src.empty() || spec_.dst.empty()) throw std::invalid_argument("source and destination subnets needed");
   if (spec_.dst.size() > 65535) throw std::invalid_argument("too many destination subnets");
   if (spec_.dports.empty()) throw std::invalid_argument("no destination ports");
+  if (!spec_.dst_group.empty() && spec_.dst_group.size() != spec_.dst.size())
+    throw std::invalid_argument("dst_group must give one group per destination prefix");
   if (spec_.pct_tcp + spec_.pct_udp + spec_.pct_icmp != 100) throw std::invalid_argument("protocol mix must add up to 100");
   if (n_flows < 1 || first_flow + n_flows > 65536) throw std::invalid_argument("flows must be 1-65536 per node");
   auto pick_host = [&](const Cidr& c, std::uint64_t k) -> std::uint32_t {
@@ -199,7 +201,7 @@ FrameBuilder::FrameBuilder(const TrafficSpec& spec, int first_flow, int n_flows)
     Flow& f = flows_[static_cast<std::size_t>(i)];
     const std::size_t di = static_cast<std::size_t>(id) % spec_.dst.size();
     const std::size_t si = static_cast<std::size_t>(id) % spec_.src.size();
-    f.group = static_cast<std::uint16_t>(di);
+    f.group = spec_.dst_group.empty() ? static_cast<std::uint16_t>(di) : spec_.dst_group[di];
     f.dst = pick_host(spec_.dst[di], static_cast<std::uint64_t>(id) / spec_.dst.size());
     f.src = pick_host(spec_.src[si], static_cast<std::uint64_t>(id) / spec_.src.size() + 7);
     const int p = static_cast<int>(splitmix(rng_) % 100);

@@ -200,3 +200,10 @@ The user tried a restyle modelled on a reference dashboard ("SELLO") on the bran
 - **R1 routers per node** (Benchmark, Emulated routers card): "Set routers per node" opens one field per node, filled from the automatic split; the DUT's own node is locked at 0; the total follows the sum.
 - **Not yet:** T4 *Resolve* button (the agent resolves the next hop when the run loads and the event shows the MAC), T5 *scenario prefixes* and F11 (P6d), T12 refresh, T16 (P6e), T2 "0 = until Stop".
 - Labels `traffic.*`, `routers.per_node.*` in English and Serbian Cyrillic.
+
+## 16. Data‑plane traffic through the DUT and F11, P6d (2026‑12‑10)
+
+- **Benchmark tab:** a card under Scenario, "Send data‑plane traffic through the DUT": total rate (Mbit/s L1), frame size (IMIX, 64, 512, 1518 B), destinations per router and the baseline before the next phase. A note says what the run changes on a Cisco DUT, or warns when the role is not Router. Re‑run fills it.
+- **Live:** the hero card adds "Data plane: received Mbit/s · loss %".
+- **Report F11:** packets/s delivered to each flapped router and the mean of the others, with the phases; a table per event and router with the blackhole, convergence time (back to ≥ 99 % for 3 s), loss‑derived time and baseline. The verdict gets INFO rows "data plane" and "F11 …".
+- Labels `dp.*`, `fig.f11.*`.

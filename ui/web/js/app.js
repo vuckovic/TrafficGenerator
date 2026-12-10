@@ -240,6 +240,7 @@ function pickDevice(name) {
 }
 
 function renderDut() {
+  renderDp();
   const sel = $("device"); sel.innerHTML = "";
   for (const [name, p] of Object.entries(S.duts)) {
     const link = p.link_mbps >= 1000 ? `${p.link_mbps / 1000} Gb/s` : `${p.link_mbps} Mb/s`;
@@ -477,8 +478,20 @@ function loadScenario(sc, name) {
   if (r.per_node) $$("#rPerNode input").forEach((i) => { i.value = r.per_node[i.dataset.node] || 0; });
   setv("rTotal", r.total); setv("rPrefixes", r.prefixes); setv("rPerUpd", r.per_update); setv("seed", r.seed); setv("rHold", r.hold_time);
   $("runName").value = name || sc.name || "";
+  const dp = sc.dataplane;
+  $("dpOn").checked = !!dp;
+  if (dp) { setv("dpRate", dp.rate_mbps); setv("dpSize", dp.size); setv("dpDst", dp.dst_per_router); setv("dpSettle", dp.settle_s); }
+  renderDp();
   S.phases = JSON.parse(JSON.stringify(sc.phases || [])); S.sel = 0; S.preset = "custom";
   renderDut(); renderScenario();
+}
+
+// ------------------------------------------------------------------ data plane (P6d)
+function renderDp() {
+  const on = $("dpOn").checked;
+  $("dpFields").hidden = !on; $("dpNote").hidden = !on;
+  if (on) $("dpNote").textContent = S.role === "router" ? t("dp.note") : t("dp.note.role");
+  $("dpNote").style.color = on && S.role !== "router" ? "#B7791F" : "";
 }
 
 // ------------------------------------------------------------------ scenario
@@ -582,6 +595,9 @@ async function start() {
       routers: { total: intOr("rTotal", 60), prefixes: intOr("rPrefixes", 10000), per_update: intOr("rPerUpd", 0), seed: intOr("seed", 1), hold_time: intOr("rHold", 90), per_node: perNodeCounts() },
       phases: S.phases,
     };
+    if ($("dpOn").checked) {   // P6d: data-plane traffic through the DUT (router role)
+      scenario.dataplane = { rate_mbps: Number($("dpRate").value) || 100, size: $("dpSize").value, dst_per_router: intOr("dpDst", 8), settle_s: intOr("dpSettle", 5) };
+    }
     const r = await post("/api/runs", { scenario });
     S.ticks = []; S.routers = []; S.routerState = {}; S.events = []; S.lastTick = null; S.portSpark = [];
     S.stripClosed = false; S.strip = null;
@@ -744,6 +760,8 @@ function renderLive() {
   const ph = tk && tk.phase ? (S.runPhases[tk.phase.idx] ? phaseName(S.runPhases[tk.phase.idx]) : tk.phase.type) : "—";
   [[t("ui.routers.total"), total ? num(total) : "—"], [t("metric.routes_received", { pct: "" }).replace(/[:\s]+$/, "").trim().replace(/^./, (c) => c.toUpperCase()), tk && total ? num(100 * (tk.converged || 0) / total) + " %" : "—"],
    [t("chart.offered"), rates && rates.sent_s !== null ? num(rates.sent_s) + "/s" : "—"], [t("scenario.title"), ph]]
+    .concat(tk && tk.dataplane && tk.dataplane.rx ? [[t("dp.live"), `${num(tk.dataplane.rx.l2_mbps, 1)} Mbit/s` +
+      (tk.dataplane.loss_pct !== null && tk.dataplane.loss_pct !== undefined ? ` · ${num(tk.dataplane.loss_pct, 2)} %` : "")]] : [])
     .forEach(([k, v]) => hs.append(el("span", {}, el("span", { class: "hs-k", text: k }), el("b", { text: v }))));
   // control-plane health (AC6)
   $("reserveLine").textContent = t("live.control_health.reserve", { cpu: "30 %", ram: num(4.8, 1) + " GB", bw: "20 Mbit/s" });
@@ -807,6 +825,7 @@ function wire() {
   $("mrai").addEventListener("change", (e) => { S.mraiMode = e.target.value; renderDut(); });
   $("rTotal").addEventListener("input", splitLine);
   $("rPerNodeOn").addEventListener("change", () => renderPerNode(true));
+  $("dpOn").addEventListener("change", renderDp);
   $("dutIp").addEventListener("input", () => renderPerNode(false));
   $("preset").addEventListener("change", (e) => { if (e.target.value !== "custom") { pickPreset(e.target.value); renderScenario(); } });
   $("addPhase").addEventListener("click", addPhase);
