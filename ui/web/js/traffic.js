@@ -1,7 +1,7 @@
 // Traffic tab (P6c, doc 04 T1-T15, S2, M7): crafted TCP/UDP/ICMP traffic from the senders to a sink,
 // started as a run of type "traffic" (POST /api/runs), with its own live view (rates, loss, per-node table).
 import { t, num } from "./i18n.js";
-import { post } from "./api.js";
+import { get, post } from "./api.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -29,6 +29,7 @@ const PRESETS = {
 };
 
 let C = null;            // context from app.js: S, loadRun, renderAll, addEvent
+const FINAL = { id: null, rep: null, busy: false };   // report of the last finished traffic run (final figures)
 let senders = new Set(ALL.slice(0, 5));
 
 export function initTraffic(ctx) {
@@ -184,6 +185,17 @@ export function renderTrafficLive() {
   const sc = mine ? run.scenario.traffic : null;
   $("trRunLine").textContent = mine ? `${run.id} · ${t({ created: "state.arming", preparing: "state.arming", running: "state.running", finishing: "state.analysing", done: "state.done", failed: "state.error", stopped: "ui.stopped" }[run.state] || "state.idle")}` : t("ui.no_run");
   const mb = (v) => (v === null || v === undefined ? "—" : num(v, v < 100 ? 1 : 0));
+  // once the run has ended, the tiles and the table show the run's averages from its report, not the
+  // last 1 s sample (that one is the sink's tail second, after the senders stopped)
+  if (mine && !ACTIVE.includes(run.state) && run.summary && run.summary.gate) {
+    if (FINAL.id !== run.id && !FINAL.busy) {
+      FINAL.busy = true;
+      get(`/api/runs/${run.id}/report`).then((r) => { FINAL.id = run.id; FINAL.rep = r; }).catch(() => { FINAL.id = run.id; FINAL.rep = null; })
+        .finally(() => { FINAL.busy = false; renderTrafficLive(); });
+    }
+    if (FINAL.id === run.id && FINAL.rep) { renderFinal(FINAL.rep, ticks, sc, mb); renderDone(run, mb); return; }
+  }
+  $("trNodesNote").textContent = "";
   $("trKTx").textContent = tk ? mb(tk.tx.l2_mbps) : "—";
   $("trKTxSub").textContent = tk ? `${mb(tk.tx.l1_mbps)} L1 · ${num(tk.tx.pps / 1000, 1)} kpps` : "Mbit/s";
   $("trKRx").textContent = tk && tk.rx ? mb(tk.rx.l2_mbps) : "—";
@@ -200,9 +212,40 @@ export function renderTrafficLive() {
     el("td", { class: "td mono", text: n.node }), el("td", { class: "td", text: n.error ? n.error : t(n.role === "sink" ? "traffic.role.sink" : "traffic.role.send") }),
     el("td", { class: "td mono", text: mb(n.l2_mbps) }), el("td", { class: "td mono", text: num(n.kpps, 1) }),
     el("td", { class: "td mono", style: n.cpu_pct >= 70 ? "color:#B7791F" : "", text: n.cpu_pct === null || n.cpu_pct === undefined ? "—" : num(n.cpu_pct) + " %" }),
-    el("td", { class: "td mono", text: n.cpu_core_max === undefined ? "—" : num(n.cpu_core_max) + " %" }))));
+    el("td", { class: "td mono", text: n.cpu_core_max === undefined || n.cpu_core_max === null ? "—" : num(n.cpu_core_max) + " %" }))));
+  renderDone(run, mb);
+}
+
+function renderFinal(rep, ticks, sc, mb) {
+  const k = rep.totals, sk = rep.sink;
+  const steadyTx = k.tx_l2_mbps_steady !== undefined && k.tx_l2_mbps_steady !== null;
+  $("trKTx").textContent = mb(steadyTx ? k.tx_l2_mbps_steady : k.tx_l2_mbps);
+  $("trKTxSub").textContent = steadyTx ? t("traffic.final.steady_avg", { avg: mb(k.tx_l2_mbps) }) : t("traffic.final.avg", { l1: mb(k.tx_l1_mbps) });
+  $("trKRx").textContent = sk ? mb(k.rx_l2_mbps_steady) : "—";
+  $("trKRxSub").textContent = sk ? t("traffic.final.steady", { kpps: num(rep.sink_kpps_steady, 1) }) : t("traffic.no_sink");
+  const loss = k.loss_pct;
+  $("trKLoss").textContent = loss === null || loss === undefined ? "—" : num(loss, loss < 1 ? 4 : 1) + " %";
+  $("trKLoss").style.color = loss >= 0.1 ? "#B7791F" : "";
+  $("trKLossSub").textContent = sk ? t("traffic.final.lost", { n: num(k.lost), m: num(k.sent) }) : "";
+  const last = ticks.length ? ticks[ticks.length - 1].traffic.t_s : null;
+  $("trKTime").textContent = last !== null && last !== undefined ? `${Math.max(0, last)} s` : "—";
+  $("trKTimeSub").textContent = sc ? t("traffic.k.time.of", { s: num(sc.duration_s) }) : "";
+  drawChart($("trChart"), ticks);
+  const nb = $("trNodes"); nb.innerHTML = "";
+  const p = (v) => (v === null || v === undefined ? "—" : num(v) + " %");
+  (rep.per_node || []).forEach((n) => nb.append(el("tr", {}, el("td", { class: "td mono", text: n.node }),
+    el("td", { class: "td", text: n.error || t("traffic.role.send") }), el("td", { class: "td mono", text: mb(n.l2_mbps_steady ?? n.l2_mbps) }),
+    el("td", { class: "td mono", text: num(n.kpps_steady ?? n.kpps, 1) }),
+    el("td", { class: "td mono", text: p(n.cpu_p95) }), el("td", { class: "td mono", text: p(n.cpu_core_max_p95) }))));
+  if (sk) nb.append(el("tr", {}, el("td", { class: "td mono", text: rep.sink_node }), el("td", { class: "td", text: t("traffic.role.sink") }),
+    el("td", { class: "td mono", text: mb(k.rx_l2_mbps_steady) }), el("td", { class: "td mono", text: num(rep.sink_kpps_steady, 1) }),
+    el("td", { class: "td mono", text: p(sk.cpu_p95) }), el("td", { class: "td mono", text: p(sk.cpu_core_max_p95) })));
+  $("trNodesNote").textContent = t("traffic.final.note");
+}
+
+function renderDone(run, mb) {
   const d = $("trDone"); d.innerHTML = "";
-  if (mine && !ACTIVE.includes(run.state)) {
+  if (run && isTraffic(run) && !ACTIVE.includes(run.state)) {
     const s = run.summary || {};
     if (s.gate) {
       d.append(t("traffic.done", { tx: mb(s.tx_l2_mbps), rx: mb(s.rx_l2_mbps), loss: s.loss_pct === null || s.loss_pct === undefined ? "—" : num(s.loss_pct, 4) }), " ");

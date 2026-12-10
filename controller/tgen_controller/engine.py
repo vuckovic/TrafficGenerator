@@ -85,6 +85,7 @@ class Ctx:
     snmp_task: asyncio.Task | None = None
     snmp_last: dict = field(default_factory=dict)
     snmp_failing: bool = False
+    traffic_last_t: dict = field(default_factory=dict)  # traffic: node -> t of its last shown sample
 
 
 class Engine(TrafficMixin):
@@ -711,7 +712,9 @@ def analyse_traffic(rdir: str, health_max: dict, state: str) -> dict:
     (d / "report.json").write_text(json.dumps(rep, indent=1))
     (d / "summary.txt").write_text(traffic_summary_text(rep))
     t = rep["totals"]
-    return {"run_type": "traffic", "tx_l2_mbps": t["tx_l2_mbps"], "rx_l2_mbps": t["rx_l2_mbps_steady"],
+    # steady parts (after the ramp-up) on both sides, so the two numbers compare
+    tx = t["tx_l2_mbps_steady"] if t.get("tx_l2_mbps_steady") is not None else t["tx_l2_mbps"]
+    return {"run_type": "traffic", "tx_l2_mbps": tx, "rx_l2_mbps": t["rx_l2_mbps_steady"],
             "rx_l2_mbps_best_10min": t["rx_l2_mbps_best_10min"], "loss_pct": t["loss_pct"],
             "latency_p99_us": ((rep.get("sink") or {}).get("latency_us") or {}).get("p99"),
             "gate": rep["gate"], "gate_ok": all(x["passed"] is not False for x in rep["gate"]),
