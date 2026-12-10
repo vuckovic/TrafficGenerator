@@ -899,6 +899,12 @@ def dataplane_gate(dp: dict) -> list[dict]:
                                f"{'not reached' if e['convergence_max_s'] is None else str(e['convergence_max_s']) + ' s'}, "
                                f"loss-derived max {e['loss_convergence_max_s']} s{nr}; other groups lost "
                                f"{e['collateral_lost']:,} frames"})
+    f = dp["f11"]
+    if f.get("delivered_elsewhere") or f.get("unknown_groups"):
+        parts = [f"{r} {n:,}" for r, n in sorted(f.get("delivered_elsewhere", {}).items())]
+        parts += [f"unknown group {r} {n:,}" for r, n in sorted(f.get("unknown_groups", {}).items())]
+        rows.append({"name": "data plane: frames on the wrong node", "passed": None,
+                     "detail": "not counted for F11: " + ", ".join(parts)[:400]})
     if any(n.get("error") for n in dp["per_node"]):
         rows.append({"name": "data-plane senders", "passed": False,
                      "detail": "; ".join(f"{n['node']}: {n['error']}" for n in dp["per_node"] if n.get("error"))})

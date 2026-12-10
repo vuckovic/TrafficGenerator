@@ -31,26 +31,39 @@ def group_of(name: str) -> int:
     return int(m.group(1)) if m else 0
 
 
-def series_by_group(sinks: dict[str, dict]) -> tuple[dict[int, list[int]], int, int]:
+def series_by_group(sinks: dict[str, dict], home: dict[int, str] | None = None
+                    ) -> tuple[dict[int, list[int]], int, int, dict]:
     """Frames per bin for each group, summed over the senders, on one time base.
-    Returns (series, t0_ms of bin 0, bin_ms)."""
+    With `home` (group -> node of its router), only frames that reached that node count; frames of a
+    group seen on another node (the DUT sent them elsewhere, e.g. to a covering prefix of another
+    router, or the switch flooded them) and groups that are no router are counted apart.
+    Returns (series, t0_ms of bin 0, bin_ms, {"elsewhere": {group: frames}, "unknown": {group: frames}})."""
     bin_ms = next((s.get("bin_ms") for s in sinks.values() if s.get("bin_ms")), 100)
     t0 = min((s["t_start_ns"] // 1_000_000 for s in sinks.values() if s.get("t_start_ns")), default=0)
     out: dict[int, list[int]] = {}
-    for s in sinks.values():
+    other = {"elsewhere": {}, "unknown": {}}
+    for node, s in sinks.items():
         off = (s.get("t_start_ns", t0 * 1_000_000) // 1_000_000 - t0) // bin_ms
         for key, v in (s.get("bins") or {}).items():
             g = int(key.split(".")[1])
+            if home is not None and g not in home:
+                other["unknown"][g] = other["unknown"].get(g, 0) + sum(v)
+                continue
+            if home is not None and home[g] != node:
+                other["elsewhere"][g] = other["elsewhere"].get(g, 0) + sum(v)
+                continue
             d = out.setdefault(g, [])
             need = off + len(v)
             if len(d) < need:
                 d.extend([0] * (need - len(d)))
             for i, x in enumerate(v):
                 d[off + i] += x
+    for g in (home or {}):
+        out.setdefault(g, [])
     n = max((len(v) for v in out.values()), default=0)
     for v in out.values():
         v.extend([0] * (n - len(v)))
-    return out, t0, bin_ms
+    return out, t0, bin_ms, other
 
 
 def events_from_phases(phases: list[dict], groups: list[int], start_ms: int, stop_ms: int) -> list[dict]:
@@ -122,9 +135,10 @@ def group_event(v: list[int], e0: int, end: int, base_lo: int, bin_s: float) -> 
 def evaluate(sinks: dict[str, dict], phases: list[dict], routers: list[dict], start_ms: int, stop_ms: int,
              settle_s: float = 1.0, fig_t0_ms: int | None = None) -> dict:
     """sinks: node -> sink result; routers: meta["routers"] (name, node). Returns the report block."""
-    ser, t0, bin_ms = series_by_group(sinks)
-    bin_s = bin_ms / 1000
     names = {group_of(r["name"]): r for r in routers}
+    home = {g: r["node"] for g, r in names.items()} if all(r.get("node") in sinks for r in routers) else None
+    ser, t0, bin_ms, other = series_by_group(sinks, home)
+    bin_s = bin_ms / 1000
     groups = sorted(ser)
     ev = events_from_phases(phases, groups, start_ms, stop_ms)
     # a series ends with the last frame that arrived: after a withdraw nothing does, so pad to the stop
@@ -160,7 +174,9 @@ def evaluate(sinks: dict[str, dict], phases: list[dict], routers: list[dict], st
                        "loss_convergence_max_s": mx("loss_convergence_s"),
                        "not_recovered": [r["router"] for r in rows if r["recovered"] is False],
                        "collateral_lost": int(coll)})
+    other = {k: {(names.get(g, {}).get("name") or f"G{g}"): n for g, n in v.items()} for k, v in other.items()}
     return {"bin_ms": bin_ms, "groups": len(groups), "events": out_ev,
+            "delivered_elsewhere": other["elsewhere"], "unknown_groups": other["unknown"],
             "figure": figure(ser, t0, bin_ms, ev, names, fig_t0_ms if fig_t0_ms is not None else t0, first_ok, stop_bin)}
 
 
