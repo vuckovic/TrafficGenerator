@@ -81,7 +81,7 @@ export function renderReport() {
   const traffic = (rep && rep.run_type === "traffic") || sc.run_type === "traffic";
   if (traffic) {   // P6c: a traffic run (senders -> sink)
     const tr = (rep && rep.traffic) || sc.traffic || {};
-    $("repTitle").textContent = t("traffic.report.title", { name: r.name, rate: tr.rate_mbps ? num(tr.rate_mbps) + " Mbit/s L1" : num(tr.rate_kpps) + " kpps", size: tr.size || "imix" });
+    $("repTitle").textContent = t("traffic.report.title", { name: r.name, rate: tr.rate_mbps ? num(tr.rate_mbps) + " Mbit/s L1" : num(tr.rate_kpps) + " kpps", size: tr.mode === "bgp" ? t("traffic.mode.bgp") + ` · ${tr.bgp_per_update}/UPDATE` : tr.size || "imix" });
     $("repSub").textContent = t("traffic.report.sub", { senders: (tr.senders || []).join(", "), sink: tr.sink || "—", hop: (rep && rep.next_hop) || tr.next_hop || tr.sink || "—",
       cv: rep ? rep.version.controller : "—" });
   } else {

@@ -1030,3 +1030,11 @@ fig.f11.c.conv,label,Convergence,Конвергенција
 fig.f11.c.lossconv,label,Loss-derived,Из губитака
 fig.f11.c.base,label,Baseline,Основица
 fig.f11.not_recovered,text,not recovered,није опорављено
+traffic.mode,label,Traffic type,Врста саобраћаја
+traffic.mode.tip,tooltip,"TCP/IP: crafted TCP, UDP and ICMP frames. BGP stateless: TCP/179 segments that each carry one whole, valid BGP message, with consistent sequence numbers per pseudo-session, so captures decode cleanly. No BGP sessions are opened; for wire, capture, IDS and ACL tests and for the data-plane rate (AC2).","TCP/IP: направљени TCP, UDP и ICMP оквири. BGP без стања: TCP/179 сегменти од којих сваки носи једну целу, исправну BGP поруку, са доследним бројевима секвенце по псеудо-сесији, тако да се снимци исправно декодирају. BGP сесије се не отварају; за тестове линка, снимања, IDS и ACL и за брзину равни података (AC2)."
+traffic.mode.ip,option,TCP/IP,TCP/IP
+traffic.mode.bgp,option,BGP stateless,BGP без стања
+traffic.bgp_mix,label,BGP messages: announce / withdraw / KEEPALIVE / OPEN / NOTIFICATION %,BGP поруке: оглашавање / повлачење / KEEPALIVE / OPEN / NOTIFICATION %
+traffic.bgp_per_update,label,Prefixes per UPDATE,Префикса по UPDATE поруци
+traffic.preset.bgp_smoke,option,"BGP stateless smoke (190 Mbit/s, 60 s)","BGP без стања, брза провера (190 Mbit/s, 60 s)"
+traffic.preset.ac2_bgp,option,"AC2 BGP stateless (992 Mbit/s, 11 min, 100 prefixes/UPDATE)","AC2 BGP без стања (992 Mbit/s, 11 min, 100 префикса/UPDATE)"

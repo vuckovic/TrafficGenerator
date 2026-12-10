@@ -372,3 +372,17 @@ def test_f11_counts_only_frames_on_the_routers_node():
     assert g["blackhole_s"] == 5.0
     assert r["delivered_elsewhere"] == {"R01": 500} and r["unknown_groups"] == {"G9": 400}
     assert [ln["name"] for ln in r["figure"]["lines"]] == ["R01", "others"]
+
+
+def test_traffic_bgp_stateless_job():
+    from types import SimpleNamespace
+    from tgen_controller.scenario import Traffic
+    from tgen_controller.traffic import sender_jobs
+    tr = Traffic(senders=["CMNODE02"], sink="CMNODE06", mode="bgp", bgp_per_update=100, rate_mbps=500)
+    cfg = SimpleNamespace(nodes=[SimpleNamespace(name="CMNODE02", weight=1.0)])
+    s = sender_jobs("r-1", tr, cfg, "10.100.0.16", None)["CMNODE02"]["send"]
+    assert s["mode"] == "bgp" and s["bgp"] == {"mix": [70, 20, 8, 1, 1], "per_update": 100}
+    with pytest.raises(ValidationError):
+        Traffic(mode="bgp", bgp_mix=[70, 20, 8, 1, 0])
+    with pytest.raises(ValidationError):
+        Traffic(mode="bgp", flows=70000)

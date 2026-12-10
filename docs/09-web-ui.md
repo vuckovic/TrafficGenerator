@@ -207,3 +207,9 @@ The user tried a restyle modelled on a reference dashboard ("SELLO") on the bran
 - **Live:** the hero card adds "Data plane: received Mbit/s · loss %".
 - **Report F11:** packets/s delivered to each flapped router and the mean of the others, with the phases; a table per event and router with the blackhole, convergence time (back to ≥ 99 % for 3 s), loss‑derived time and baseline. The verdict gets INFO rows "data plane" and "F11 …".
 - Labels `dp.*`, `fig.f11.*`.
+
+## 17. BGP stateless on the Traffic tab, P6e (2026‑12‑10)
+
+- **Traffic type** (TCP/IP or BGP stateless) above the packet settings. BGP stateless shows the message mix (T16: announce / withdraw / KEEPALIVE / OPEN / NOTIFICATION %) and prefixes per UPDATE, and hides packet size, protocol mix, TCP flags and payload, which it does not use.
+- Presets "BGP stateless smoke" (190 Mbit/s, 60 s, 10 prefixes per UPDATE) and "AC2 BGP stateless" (992 Mbit/s, 11 min, 100 prefixes per UPDATE: frames of about 470 B, so a packet rate close to IMIX's).
+- The report title names the type. Labels `traffic.mode*`, `traffic.bgp_*`, `traffic.preset.bgp_smoke`, `traffic.preset.ac2_bgp`.
