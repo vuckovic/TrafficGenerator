@@ -62,7 +62,8 @@ enum class Shape { Constant, OnOff, Ramp };
 struct TrafficSpec {
   int node = 1;                                    // 0-255, into the IPv4 ID
   Mac src_mac{}, dst_mac{};
-  std::vector<Cidr> src{}, dst{};                  // one group per dst subnet
+  std::vector<Cidr> src{}, dst{};                  // one group per dst subnet, unless dst_group is given
+  std::vector<std::uint16_t> dst_group{};          // P6d: group of each dst prefix (e.g. the receiving router)
   bool random_addr = true;                         // T7
   int pct_tcp = 60, pct_udp = 35, pct_icmp = 5;    // T8
   std::uint8_t tcp_flags = 0x18;                   // T9: PSH|ACK

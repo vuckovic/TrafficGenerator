@@ -35,6 +35,8 @@ tgen-agent serve --listen 192.168.100.12:7700 --token-file /etc/tgen/agent.token
 
 One sender or sink job per agent, separate from the BGP run (both can be loaded at once). Doc 11 §8.
 
+**Agent 0.7.0 (P6d):** an agent holds one job **per role**, so a node can send and receive at once (router role through a DUT, doc 11 §9). Every call except `PUT` takes `?role=send|sink`; without it, `start`, `stop` and `DELETE` act on every loaded job, and `stats` and `result` answer the only job or `{"send": {…}, "sink": {…}}` when both are loaded. `PUT` answers `409` only when a job of the same role is loaded, and its answer adds `destinations`. `send.dst_group` (one group 0–65535 per `dst` prefix) tags each destination with its receiving router; with it, `dst` may hold up to 65 535 prefixes instead of 64. `GET /v1/status` → `traffic: {state, role ("send", "sink" or "both"), run_id, jobs: {role: {state, run_id}}}`.
+
 | Method and path | Purpose | Answer |
 |---|---|---|
 | `PUT /v1/traffic` | load a job: `{run_id, role: "send"\|"sink", iface?, duration_s, controller_timeout_s, node?, send: {…} \| sink: {…}}`. A sender resolves `next_hop` through ARP (or takes `dst_mac`), checks the rate against link − `reserve_mbps` and opens its TX ring | `200 {state, role, node, dst_mac, threads}` · `409` a job is loaded · `400` invalid or unsafe spec · `500` ring or ARP failure |

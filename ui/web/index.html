@@ -169,6 +169,17 @@
 <div class="grid4" id="phaseFields"></div>
 </div>
 
+<div class="card" id="dpCard">
+<label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600"><input id="dpOn" type="checkbox" style="accent-color:#4F3FA8;width:18px;height:18px;margin:0"><span data-t="dp.on">Send data-plane traffic through the DUT</span> <span class="tip" data-t-title="dp.tip">i</span></label>
+<div class="grid4" id="dpFields" hidden>
+<div class="field"><label class="lbl" for="dpRate" data-t="dp.rate">Rate (Mbit/s L1, total)</label><input id="dpRate" class="inp mono" inputmode="decimal" value="100"></div>
+<div class="field"><label class="lbl" for="dpSize" data-t="dp.size">Frame size</label><select id="dpSize" class="inp"><option value="imix">IMIX 7:4:1</option><option value="64">64 B</option><option value="512">512 B</option><option value="1518">1518 B</option></select></div>
+<div class="field"><label class="lbl" for="dpDst" data-t="dp.dst">Destinations per router</label><input id="dpDst" class="inp mono" inputmode="numeric" value="8"></div>
+<div class="field"><label class="lbl" for="dpSettle" data-t="dp.settle">Baseline before the next phase (s)</label><input id="dpSettle" class="inp mono" inputmode="numeric" value="5"></div>
+</div>
+<p class="small" style="margin:0" id="dpNote" hidden></p>
+</div>
+
 </section>
 
 <section style="flex:1 1 460px;min-width:0;display:flex;flex-direction:column;gap:16px" data-t-aria="live.title">

@@ -250,11 +250,69 @@ class Cisco(Dut):
                 est += 1
         return out, est
 
+    # ---------------------------------------------------------------- data plane (P6d)
+    def dataplane_prepare(self, dut_ip: str, pools: list[str], interface: str | None = None) -> dict:
+        """Running-config only, undone by dataplane_restore() (Dule, 2026-12-10):
+        - `no ip redirects` on the test port: test traffic leaves the port it came in on, and with
+          redirects on IOS sends every such packet to the CPU to answer it;
+        - a Null0 discard route for the router prefix pools, so traffic to withdrawn prefixes is
+          dropped in hardware and never follows another route;
+        - `no ip unreachables` on Null0, so those drops do not make the CPU send ICMP."""
+        name = interface or self.interface_info(dut_ip)["interface"]
+        state: dict = {"interface": name, "redirects": False, "unreachables": False, "routes": []}
+        port = self.cmd(f"show running-config interface {name}", timeout=60)
+        add = []
+        if not re.search(r"^\s*no ip redirects", port, re.M):
+            add += [f"interface {name}", " no ip redirects"]
+            state["redirects"] = True
+        null0 = self.cmd("show running-config interface Null0", timeout=60)
+        if not re.search(r"^\s*no ip unreachables", null0, re.M):
+            add += ["interface Null0", " no ip unreachables"]
+            state["unreachables"] = True
+        routes = self.cmd("show running-config | include ^ip route", timeout=60)
+        for a, rm in dataplane_lines(pools):
+            base = a.split(" name ")[0]
+            have = [l for l in routes.splitlines() if l.strip().startswith(base)]
+            if not have:
+                add.append(a)
+                state["routes"].append(rm)
+            elif any(f"name {TAG}-discard" in l for l in have):   # left by an aborted run: ours to remove
+                state["routes"].append(rm)
+        if add:
+            self._config(add)
+        return state
+
+    def dataplane_restore(self, state: dict) -> list[str]:
+        lines, done = [], []
+        if state.get("redirects"):
+            lines += [f"interface {state['interface']}", " ip redirects"]
+            done.append(f"ip redirects on {state['interface']}")
+        if state.get("unreachables"):
+            lines += ["interface Null0", " ip unreachables"]
+            done.append("ip unreachables on Null0")
+        lines += state.get("routes") or []
+        done += [f"removed `{r[3:]}`" for r in state.get("routes") or []]
+        if lines:
+            self._config(lines)
+        return done
+
     def log(self) -> str:
         """BGP, session, interface and resource messages (P5); the device clock first, for the time alignment."""
         clock = self.cmd("show clock", timeout=30).strip()
         out = self.cmd("show logging | include BGP|SYS-|TCP-|LINK-|LINEPROTO-", timeout=120)
         return f"# device clock at collection: {clock}\n" + out
+
+
+def dataplane_lines(pools: list[str]) -> list[tuple[str, str]]:
+    """(add, remove) static discard routes for the router prefix pools (P6d). AD 254, so any
+    route the device already has for the same range stays preferred; the name marks it as ours."""
+    import ipaddress
+    out = []
+    for p in pools:
+        n = ipaddress.ip_network(p, strict=False)
+        r = f"ip route {n.network_address} {n.netmask} Null0 254"
+        out.append((f"{r} name {TAG}-discard", f"no {r}"))
+    return out
 
 
 def check_legacy_ssh() -> None:

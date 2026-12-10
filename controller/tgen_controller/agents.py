@@ -68,21 +68,26 @@ async def traffic_load(a: Agent, job: dict) -> dict:
     return await a._req("PUT", "/v1/traffic", job, timeout=15)
 
 
-async def traffic_start(a: Agent, at_ms: int) -> dict:
-    return await a._req("POST", "/v1/traffic/start", {"at_ms": at_ms})
+# P6d (agent 0.7.0): a node can hold a send and a sink job; role= picks one, none means all
+def _q(role: str | None) -> str:
+    return f"?role={role}" if role else ""
 
 
-async def traffic_stats(a: Agent) -> dict:
-    return await a._req("GET", "/v1/traffic/stats", timeout=3)
+async def traffic_start(a: Agent, at_ms: int, role: str | None = None) -> dict:
+    return await a._req("POST", "/v1/traffic/start" + _q(role), {"at_ms": at_ms})
 
 
-async def traffic_stop(a: Agent) -> dict:
-    return await a._req("POST", "/v1/traffic/stop", timeout=10)
+async def traffic_stats(a: Agent, role: str | None = None) -> dict:
+    return await a._req("GET", "/v1/traffic/stats" + _q(role), timeout=3)
 
 
-async def traffic_result(a: Agent) -> dict:
-    return await a._req("GET", "/v1/traffic/result", timeout=60)
+async def traffic_stop(a: Agent, role: str | None = None) -> dict:
+    return await a._req("POST", "/v1/traffic/stop" + _q(role), timeout=10)
 
 
-async def traffic_delete(a: Agent) -> dict:
-    return await a._req("DELETE", "/v1/traffic", timeout=20)
+async def traffic_result(a: Agent, role: str | None = None) -> dict:
+    return await a._req("GET", "/v1/traffic/result" + _q(role), timeout=60)
+
+
+async def traffic_delete(a: Agent, role: str | None = None) -> dict:
+    return await a._req("DELETE", "/v1/traffic" + _q(role), timeout=20)

@@ -252,3 +252,38 @@ TEST(TrafficJob, RejectsUnsafeOrBadSpecs) {
                std::invalid_argument);
   EXPECT_THROW(job_from_json(bad(R"({"role":"router"})"), "eth0", 1), std::invalid_argument);
 }
+
+// ---- P6d: destination groups = receiving router
+TEST(DataPlane, DstGroupTagsEachPrefixWithItsRouter) {
+  TrafficSpec s = spec(0, 100, 0);
+  s.dst = {parse_cidr("10.1.0.0/24"), parse_cidr("10.2.0.0/24"), parse_cidr("10.1.1.0/24"), parse_cidr("10.2.1.0/24")};
+  s.dst_group = {1, 2, 1, 2};
+  FrameBuilder fb(s, 0, s.flows);
+  std::uint8_t buf[2048];
+  std::map<int, int> per_group;
+  for (int k = 0; k < 4 * s.flows; ++k) {
+    const int w = fb.next(buf, 1u);
+    Marker m;
+    ASSERT_TRUE(decode(buf, static_cast<std::size_t>(w - kFcs), m));
+    const std::uint32_t d = get32(buf + 30);
+    EXPECT_EQ(m.group, (d >> 16) & 0xff) << "group must be the router of the prefix";
+    per_group[m.group]++;
+  }
+  EXPECT_EQ(per_group.size(), 2u);
+  EXPECT_EQ(per_group[1], per_group[2]);
+  s.dst_group = {1, 2};
+  EXPECT_THROW(FrameBuilder(s, 0, 10), std::invalid_argument);
+}
+
+TEST(TrafficJob, DstGroupFromJson) {
+  using tgen::dp::job_from_json;
+  const auto j = nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.200",
+    "dst":["10.1.0.0/24","10.2.0.0/24"],"dst_group":[1,2]}})");
+  const auto s = job_from_json(j, "eth0", 2);
+  ASSERT_EQ(s.tx.spec.dst_group.size(), 2u);
+  EXPECT_EQ(s.tx.spec.dst_group[1], 2);
+  EXPECT_THROW(job_from_json(nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.200",
+    "dst":["10.1.0.0/24","10.2.0.0/24"],"dst_group":[1]}})"), "eth0", 2), std::invalid_argument);
+  EXPECT_THROW(job_from_json(nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.200",
+    "dst":["10.1.0.0/24"],"dst_group":[70000]}})"), "eth0", 2), std::invalid_argument);
+}

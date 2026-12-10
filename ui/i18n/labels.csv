@@ -858,7 +858,7 @@ fig.f10.cap,text,"Free memory and CPU of the DUT from its polls (SNMP when it is
 fig.f10.none,text,"No DUT polls in this run (the DUT was not configured by the controller, or polling was off).",Нема очитавања DUT‑а у овом тесту (DUT није подесио контролер или је очитавање искључено).
 fig.f10.mem,label,free memory,слободна меморија
 fig.f10.sessions,label,sessions,сесије
-fig.f11.none,text,Comes with the data plane (P6).,Стиже са равни података (P6).
+fig.f11.none,text,"No data-plane traffic in this run (enable it on the Benchmark tab, Router role).","У овом тесту нема саобраћаја равни података (укључите га на картици Бенчмарк, улога рутера)."
 fig.f12.cap,text,CPU of each node (left; the 70 % line is the validity limit) and the generator's send lag p99 (right). Proves the measurement is valid.,CPU сваког чвора (лево; линија 70 % је граница исправности) и кашњење слања генератора p99 (десно). Доказује да је мерење исправно.
 fig.f12.y,label,node CPU,CPU чвора
 fig.f12.lag,label,send lag p99,кашњење слања p99
@@ -1009,5 +1009,24 @@ traffic.report.lat_h,heading,Latency at the sink (µs),Кашњење на пр�
 traffic.final.avg,text,average · {l1} L1,просек · {l1} L1
 traffic.final.steady,text,steady part · {kpps} kpps,стабилни део · {kpps} kpps
 traffic.final.lost,text,{n} of {m} frames lost,изгубљено {n} од {m} оквира
-traffic.final.note,text,"Run figures: rates are the steady part after the ramp‑up; CPU and busiest core are p95 over the seconds with traffic.","Резултати теста: брзине су стабилни део после постепеног повећања; CPU и најоптерећеније језгро су p95 током секунди са саобраћајем."
+traffic.final.note,text,Run figures: rates are the steady part after the ramp‑up; CPU and busiest core are p95 over the seconds with traffic.,Резултати теста: брзине су стабилни део после постепеног повећања; CPU и најоптерећеније језгро су p95 током секунди са саобраћајем.
 traffic.final.steady_avg,text,steady part · whole run {avg},стабилни део · цео тест {avg}
+dp.on,label,Send data-plane traffic through the DUT,Шаљи саобраћај равни података кроз DUT
+dp.tip,tooltip,Router role only. Every router node sends towards the other routers' prefixes via the DUT and counts what arrives for its own routers. Traffic starts once the initial announcement has converged and stops before teardown; the report draws F11 with the blackhole time per router.,Само за улогу рутера. Сваки чвор са рутерима шаље ка префиксима осталих рутера преко DUT-а и броји шта стиже његовим рутерима. Саобраћај почиње када се почетно оглашавање конвергира и стаје пре гашења; извештај црта F11 са трајањем црне рупе по рутеру.
+dp.rate,label,"Rate (Mbit/s L1, total)","Брзина (Mbit/s L1, укупно)"
+dp.size,label,Frame size,Величина оквира
+dp.dst,label,Destinations per router,Одредишта по рутеру
+dp.settle,label,Baseline before the next phase (s),Основица пре следеће фазе (s)
+dp.note,text,"Cisco: the run adds no ip redirects on the test port and a Null0 route for 10.0.0.0/8 to the running config, and removes both at the end.","Cisco: тест додаје no ip redirects на тест порт и Null0 руту за 10.0.0.0/8 у running config, и уклања их на крају."
+dp.note.role,text,Data-plane traffic needs the DUT in the Router role.,Саобраћај равни података захтева DUT у улози рутера.
+dp.live,label,Data plane,Раван података
+fig.f11.cap,text,"Packets per second delivered to each flapped router (and the mean of the others), in {res} s steps. The table gives, per event and router: the longest blackhole, the time until the rate is back to 99 % of the baseline, and the loss-derived convergence time (lost packets ÷ baseline rate).","Пакети у секунди испоручени сваком рутеру који је флаповао (и просек осталих), у корацима од {res} s. Табела даје, по догађају и рутеру: најдужу црну рупу, време док се брзина не врати на 99 % основице и време конвергенције изведено из губитака (изгубљени пакети ÷ брзина основице)."
+fig.f11.others,label,others (mean of {n}),остали (просек {n})
+fig.f11.y,label,packets/s,пакета/s
+fig.f11.c.event,label,Event,Догађај
+fig.f11.c.router,label,Router,Рутер
+fig.f11.c.blackhole,label,Blackhole,Црна рупа
+fig.f11.c.conv,label,Convergence,Конвергенција
+fig.f11.c.lossconv,label,Loss-derived,Из губитака
+fig.f11.c.base,label,Baseline,Основица
+fig.f11.not_recovered,text,not recovered,није опорављено

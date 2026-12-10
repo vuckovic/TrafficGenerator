@@ -170,4 +170,17 @@ AC2 and AC3 are met. Softnet work spread evenly over cpu1–3 on the sink; the b
 - **Controller:** `run_type: "traffic"` (doc 08 §4.1), `traffic.py`; report and gate rows AC2 throughput, AC2 loss, AC3. `routers.per_node` (R1).
 - **Web UI:** Traffic tab with M7 live view, traffic report, R1 (doc 09 §15).
 - **Tested here:** two agents on a veth pair (one in its own network namespace) driven by the controller and the page in Chromium: 200 Mbit/s IMIX, 0 loss, stop mid‑run with 0 loss, the watchdog stopping a sender after 2 s without contact. Unit tests: agent 31 (GTest), controller 36.
-- **Next on the cluster:** the AC2 IMIX preset from the Traffic tab (5 senders → CMNODE06), which should repeat the table above. Then P6d (traffic through the ASR‑920, F11).
+- **On the cluster (2026‑12‑10):** AC2 IMIX from the Traffic tab passed (r‑20261210‑113105: 940 Mbit/s L2, 0 of 213.5 M frames lost, sender CPU p95 ≤ 22 %).
+
+## 9. P6d — traffic through the DUT and F11 (agent 0.7.0, 2026‑12‑10)
+
+**Decision (Dule, 2026‑12‑10):** for these runs the Cisco DUT gets temporary data‑plane settings in its running config, removed at the end: `no ip redirects` on the test port (traffic leaves the port it came in on, which otherwise sends every packet to the CPU), a Null0 discard route for the router prefix pool 10.0.0.0/8 (AD 254, named `tgen-discard`) and `no ip unreachables` on Null0. The ASR‑920 has no default route and no other 10/8 routes, so the pool stays 10.0.0.0/8.
+
+**How it works**
+- A BGP run with a `dataplane` block (doc 08 §4.1), DUT role Router. Every router node runs a sink and a sender; senders send to the DUT's MAC, destinations are sampled from every router's prefixes (8 per router by default), each tagged with its router's number as the group. The DUT forwards each frame to the receiving router's /32, so it arrives on that router's node.
+- Traffic starts when the initial announcement has converged (plus a 5 s baseline) and stops before teardown.
+- **F11** (`tools/tgen/f11.py`), per flap or withdraw and per affected router, from the sinks' 100 ms bins and the baseline just before the event: blackhole (longest run of empty bins), convergence time (first point where the 1 s mean is back at ≥ 99 % and stays there for 3 s) and loss‑derived time (lost ÷ baseline rate), plus the frames the other routers lost. A withdraw affects every router and does not recover; it shows "not reached".
+
+**Tested here:** two node namespaces and a Linux router running BIRD 2 (Router role, next hop self) on one bridge, driven by the controller. Resilience preset with 4 routers × 100 prefixes, 60 Mbit/s IMIX, 3 routers reset for 10 s: blackhole 9.9 s, convergence 10.4 s, loss‑derived 10.0 s for R01–R03, 69 frames lost by the router that was not flapped. A withdraw run showed every router "not recovered", as it should. Unit tests: agent 33, controller 31; agent serve test and controller e2e pass.
+
+**On the cluster** (after the agent rebuild): Benchmark tab, device ASR‑920, role Router, preset Resilience (3‑router flap), data‑plane traffic on at 100–200 Mbit/s. Keep routers × prefixes within the ASR‑920's hardware FIB, for example 12 routers × 500 prefixes; a route the FIB cannot hold is forwarded in software or not at all, which would show up as loss.

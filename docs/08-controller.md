@@ -88,6 +88,11 @@ All bodies are JSON. Times are ms since the Unix epoch.
              "flows": 10000, "dscp": 0, "ttl": 64, "marker": true, "threads": 1, "sink_threads": 3}}
 ```
 
+- **`dataplane` block on a BGP run** (P6d, 2026‑12‑10, doc 11 §9): data‑plane traffic through the DUT, Router role only.
+```json
+"dataplane": {"rate_mbps": 100, "size": "imix", "mix": [0, 100, 0], "dst_per_router": 8, "settle_s": 5}
+```
+  `dataplane.py`: after the plans are loaded, every router node gets a sink (`dst: "any"`) and a sender (frames to the DUT, destinations sampled from every router's prefixes, interleaved by router, `dst_group` = router number; sources from the node's own routers' prefixes, so anything the DUT answers stays in the lab). The DUT gets its temporary data‑plane settings (`Dut.dataplane_prepare`, Cisco: `no ip redirects` on the test port, `ip route 10.0.0.0 255.0.0.0 Null0 254 name tgen-discard`, `no ip unreachables` on Null0, each only if it was not already so) and `dataplane_restore` undoes them at the end, before the neighbours are removed. Traffic starts once the announce phase has converged, followed by a baseline of `settle_s`, and stops before teardown (or before the end); Stop stops the senders at once. Live ticks carry `dataplane: {tx, rx, loss_pct, nodes}`. The analysis adds `report.dataplane` (totals and F11 per event and router, `tools/tgen/f11.py`), INFO gate rows "data plane" and "F11 flap/withdraw …", `figures.f11`, and `summary.dataplane`.
   The engine (`traffic.py`) checks the nodes (never CMNODE01 as sink, §10.2), the subnets (§10.1), the next hop (test network) and every node's share against link − 20 Mbit/s; loads the sink, then the senders; starts them all at one time 2 s ahead; ticks once a second (`tick.traffic`: TX and RX rates, running loss against the previous second's TX count, per‑node rows); stops the sink 2 s after the senders. Stop reaches the senders at once and the sink 2 s later, so frames in flight still count. The analysis writes `report.json` (`run_type: "traffic"`, totals, per node, sink latency and receive path, 1 s series) and `summary.txt`, with gate rows **AC2 throughput** (best 10‑minute window ≥ 940 Mbit/s L2; INFO for shorter runs), **AC2 loss** (< 0.1 %) and **AC3 node CPU** (p95 ≤ 70 %).
 
 ### 4.2 Timeline
