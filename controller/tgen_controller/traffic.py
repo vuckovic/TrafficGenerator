@@ -86,6 +86,9 @@ def sender_jobs(rid: str, tr, cfg, next_hop: str, iface: str | None) -> dict[str
                 "addr": tr.addr, "tcp_flags": tr.tcp_flags, "sport": tr.sport, "dports": tr.dports, "dscp": tr.dscp,
                 "ttl": tr.ttl, "payload": tr.payload, "marker": tr.marker, "seed": tr.seed * 1000 + node_number(n), "ramp_up_s": tr.ramp_up_s,
                 "shape": tr.shape, "threads": tr.threads, "reserve_mbps": RESERVE_MBPS}
+        if getattr(tr, "mode", "ip") == "bgp":        # P6e
+            send["mode"] = "bgp"
+            send["bgp"] = {"mix": tr.bgp_mix, "per_update": tr.bgp_per_update}
         if tr.rate_mbps:
             send["rate_l1_bps"] = shares[n] * 1e6
         else:
@@ -158,7 +161,8 @@ class TrafficMixin:
         rate = (f"{tr.rate_mbps:g} Mbit/s L1" if tr.rate_mbps else f"{tr.rate_kpps:g} kpps")
         self._event("plan", "info", f"traffic: {rate} from {', '.join(tr.senders)} to "
                     f"{tr.sink or 'no sink'} via next hop {next_hop} ({', '.join(sorted(m for m in macs if m))}), "
-                    f"size {tr.size}, {tr.duration_s:g} s")
+                    + (f"BGP stateless {tr.bgp_per_update} prefixes/UPDATE" if tr.mode == "bgp" else f"size {tr.size}")
+                    + f", {tr.duration_s:g} s")
 
     async def _traffic_body(self, c) -> None:
         tr = c.sc.traffic
@@ -396,7 +400,9 @@ def traffic_report(d: Path, health_max: dict, state: str) -> dict:
 def traffic_summary_text(rep: dict) -> str:
     t, tr = rep["totals"], rep["traffic"]
     rate = f"{tr['rate_mbps']:g} Mbit/s L1" if tr.get("rate_mbps") else f"{tr.get('rate_kpps'):g} kpps"
-    lines = [f"run {rep['run_id']}: traffic {rate}, size {tr['size']}, {tr['duration_s']:g} s, "
+    what = (f"BGP stateless ({'/'.join(map(str, tr.get('bgp_mix', [])))} %, {tr.get('bgp_per_update')} prefixes/UPDATE)"
+            if tr.get("mode") == "bgp" else f"size {tr['size']}")
+    lines = [f"run {rep['run_id']}: traffic {rate}, {what}, {tr['duration_s']:g} s, "
              f"{len(rep['per_node'])} senders -> {rep.get('sink_node') or 'no sink'} via {rep.get('next_hop')} ({rep['state']})",
              f"sent          : {t['sent']:,} frames, steady {t.get('tx_l2_mbps_steady')} Mbit/s L2, "
              f"{t['tx_l2_mbps']} Mbit/s L2 ({t['tx_l1_mbps']} L1) over the whole run"]

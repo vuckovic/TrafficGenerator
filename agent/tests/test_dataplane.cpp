@@ -287,3 +287,68 @@ TEST(TrafficJob, DstGroupFromJson) {
   EXPECT_THROW(job_from_json(nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.200",
     "dst":["10.1.0.0/24"],"dst_group":[70000]}})"), "eth0", 2), std::invalid_argument);
 }
+
+// ---- P6e: BGP stateless
+#include "tgen/bgp.hpp"
+
+TEST(DataPlane, BgpStatelessSegmentsCarryWholeMessagesInOrder) {
+  TrafficSpec s = spec(60, 35, 5);
+  s.bgp.on = true;
+  s.flows = 8;
+  FrameBuilder fb(s, 0, s.flows);
+  std::uint8_t buf[2048];
+  std::map<int, std::uint32_t> next_tcp, next_seq;
+  std::map<int, tgen::bgp::StreamParser> streams;
+  std::map<int, int> types;
+  for (int k = 0; k < 2000; ++k) {
+    const int w = fb.next(buf, 1000u + static_cast<unsigned>(k));
+    ASSERT_GE(w, kMinFrame);
+    ASSERT_LE(w, kMaxFrame);
+    check_frame(buf, w);
+    const std::uint8_t* ip = buf + 14;
+    const std::uint8_t* tcp = ip + 20;
+    EXPECT_EQ(ip[9], 6);
+    EXPECT_EQ(((tcp[2] << 8) | tcp[3]), 179);
+    EXPECT_EQ(tcp[12] >> 4, 8);
+    Marker m;
+    ASSERT_TRUE(decode(buf, static_cast<std::size_t>(w - kFcs), m));
+    EXPECT_EQ(m.tx_us, 1000u + static_cast<unsigned>(k));
+    EXPECT_EQ(m.seq, next_seq[m.flow]++);
+    const std::uint32_t tseq = get32(tcp + 4);
+    const int plen = ((ip[2] << 8) | ip[3]) - 20 - 32;
+    if (next_tcp.count(m.flow)) {
+      EXPECT_EQ(tseq, next_tcp[m.flow]) << "stream continues where it left off";
+    }
+    next_tcp[m.flow] = tseq + static_cast<std::uint32_t>(plen);
+    auto& sp = streams[m.flow];
+    sp.feed(std::span<const std::uint8_t>(tcp + 32, static_cast<std::size_t>(plen)));
+    auto msg = sp.next();
+    ASSERT_TRUE(msg.has_value()) << "one whole message per segment";
+    EXPECT_EQ(sp.buffered(), 0u);
+    types[static_cast<int>(msg->type)]++;
+    if (msg->type == tgen::bgp::MsgType::Update) {
+      const auto u = tgen::bgp::decode_update(msg->body, true);
+      EXPECT_TRUE(u.nlri.size() == 10 || u.withdrawn.size() == 10);
+    }
+  }
+  // 70/20/8/1/1 of 2000 frames: announce and withdraw are both UPDATE
+  EXPECT_EQ(types[2], 1800);
+  EXPECT_EQ(types[4], 160);
+  EXPECT_EQ(types[1], 20);
+  EXPECT_EQ(types[3], 20);
+  EXPECT_GT(fb.mean_frame(), 80);
+}
+
+TEST(TrafficJob, BgpStatelessFromJson) {
+  using tgen::dp::job_from_json;
+  const auto j = nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16","mode":"bgp",
+    "bgp":{"mix":[50,30,10,5,5],"per_update":100}}})");
+  const auto s = job_from_json(j, "eth0", 2);
+  EXPECT_TRUE(s.tx.spec.bgp.on);
+  EXPECT_EQ(s.tx.spec.bgp.per_update, 100);
+  EXPECT_EQ(s.tx.spec.bgp.pct_open, 5);
+  EXPECT_THROW(job_from_json(nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16",
+    "mode":"bgp","bgp":{"per_update":400}}})"), "eth0", 2), std::invalid_argument);
+  EXPECT_THROW(job_from_json(nlohmann::json::parse(R"({"role":"send","send":{"rate_l1_bps":1e8,"next_hop":"10.100.0.16",
+    "mode":"bgp","bgp":{"mix":[50,50,10,0,0]}}})"), "eth0", 2), std::invalid_argument);
+}

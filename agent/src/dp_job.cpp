@@ -276,6 +276,24 @@ JobSpec job_from_json(const json& j, const std::string& default_iface, int node)
     p.payload = pl == "random" ? Payload::Random : pl == "inc" ? Payload::Incrementing : Payload::Zeros;
     p.marker = t.value("marker", true);
     p.seed = t.value("seed", std::uint64_t{1});
+    const std::string mode = t.value("mode", "ip");
+    if (mode == "bgp") {                           // P6e: BGP stateless (spec §8, T16)
+      const json b = t.value("bgp", json::object());
+      auto& g = p.bgp;
+      g.on = true;
+      if (b.contains("mix")) {
+        const auto m = b["mix"].get<std::vector<int>>();
+        if (m.size() != 5 || *std::min_element(m.begin(), m.end()) < 0 || m[0] + m[1] + m[2] + m[3] + m[4] != 100)
+          throw std::invalid_argument("bgp.mix is [announce, withdraw, keepalive, open, notification] % adding up to 100");
+        g.pct_announce = m[0]; g.pct_withdraw = m[1]; g.pct_keepalive = m[2]; g.pct_open = m[3]; g.pct_notification = m[4];
+      }
+      g.per_update = b.value("per_update", 10);
+      range("bgp.per_update", g.per_update, 1, 300);
+      if (b.contains("pool")) g.pool = parse_cidr(b["pool"].get<std::string>());
+      if (g.pool.len > 24) throw std::invalid_argument("bgp.pool must be /24 or larger");
+    } else if (mode != "ip") {
+      throw std::invalid_argument("mode is ip or bgp");
+    }
     c.shape.ramp_up_s = t.value("ramp_up_s", 5.0);
     range("ramp_up_s", c.shape.ramp_up_s, 0, 600);
     parse_shape(t.value("shape", "constant"), c.shape);

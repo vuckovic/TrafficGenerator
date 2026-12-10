@@ -186,3 +186,20 @@ AC2 and AC3 are met. Softnet work spread evenly over cpu1–3 on the sink; the b
 **On the cluster** (after the agent rebuild): Benchmark tab, device ASR‑920, role Router, preset Resilience (3‑router flap), data‑plane traffic on at 100–200 Mbit/s. Keep routers × prefixes within the ASR‑920's hardware FIB, for example 12 routers × 500 prefixes; a route the FIB cannot hold is forwarded in software or not at all, which would show up as loss.
 
 **First ASR‑920 run (r‑20261210‑141533, 2026‑12‑10):** 12 routers × 500 prefixes, Resilience, R01/R05/R09 reset. R09: blackhole 8.9 s, convergence 13.5 s, loss‑derived 10.8 s. R01 and R05 showed "blackhole 0.0 s" because 3 of R01's and 1 of R05's 8 sampled destinations overlapped another router's prefix (a covering /24–/27 of R03, R08, R10 or R06): during the flap the ASR‑920 rightly forwarded that part to the other router, and the frames still carried R01's group. Fixed in the controller: destinations that overlap another router's prefix are no longer sampled, and F11 counts a group's frames only on its router's node (others are reported as "frames on the wrong node"). Groups that are no router (a few frames whose IP ID happens to look like ours, e.g. ICMP errors quoting our packets) are left out of F11 and of the "others" mean, which had been 10 % low because of one such group.
+
+**Clean rerun, P6d closed (r‑20261210‑143208):** 200 Mbit/s IMIX, 12 × 500, R01/R05/R09 reset for 10 s. Blackhole 8.9 / 9.2 / 8.9 s, convergence 12.3 / 12.3 / 12.2 s, loss‑derived 10.3 / 10.4 / 10.3 s; the other nine routers lost 104 frames in total; every gate passed.
+
+## 10. P6e — BGP stateless (agent 0.8.0, 2026‑12‑10)
+
+**How it works:** the TX engine gets a second frame builder (`send.mode: "bgp"`, doc 07). Each flow is a pseudo‑session (its own source address and port → port 179, its own ISN); each frame carries one whole BGP message from `bgp.cpp`. 64 variants of each type are encoded once: UPDATE announce (random /24s from 10.0.0.0/8, AS_PATH of two 4‑byte ASNs, NEXT_HOP), UPDATE withdraw, KEEPALIVE, OPEN with capabilities, and NOTIFICATION Cease. The TCP sequence number advances by the message length, so each stream reassembles cleanly. The default mix is T16: 70/20/8/1/1 % with 10 prefixes per UPDATE. The marker moves into a TCP timestamp option, so the sink still counts loss, reordering and latency per flow. The controller, Traffic tab and report take the traffic type; the AC2/AC3 gate is the same.
+
+**Frame sizes:** at 10 prefixes per UPDATE the mean frame is about 140 B, 3–4 times IMIX's packet rate at the same bit rate. At 100 prefixes per UPDATE it is about 470 B (L2 = 95.9 % of L1), close to IMIX. The AC2 preset therefore uses 100 prefixes per UPDATE at 992 Mbit/s L1, which gives about 951 Mbit/s L2.
+
+**Tested here (veth pair, network namespaces):**
+- **Capture:** 1,000 frames captured in tshark: all decode as BGP (900 UPDATE, 80 KEEPALIVE, 10 OPEN, 10 NOTIFICATION), 0 malformed, 0 expert warnings. A first capture showed one "TCP Zero Window" warning for flow 0, so the window now carries flow + 1.
+- **11‑minute run through the controller:** 1 sender at 900 Mbit/s L1, 100 prefixes per UPDATE: 148,095,252 frames sent and received, 0 loss, 0 reordering, 0 ring drops, 846 Mbit/s L2 steady, CPU p95 15 %.
+- **Unit tests:** agent 35, controller 33.
+
+**On the cluster (P6e "done when"):**
+- Traffic tab, preset "AC2 BGP stateless", 5 senders → CMNODE06.
+- While it runs, on CMNODE06: `sudo tcpdump -i eth0 -c 1000 -w /tmp/bgp.pcap tcp port 179`, then `tshark -r /tmp/bgp.pcap -Y _ws.malformed | wc -l`. It should print 0.

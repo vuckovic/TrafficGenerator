@@ -8,6 +8,9 @@
 //   - UDP / ICMP: the first 12 payload bytes = flow(2) group(2) seq(4) tx_us(4)
 //   - TCP (a 64 B frame has only 6 payload bytes): window = flow, urgent pointer = group
 //     (URG not set), sequence number = seq, acknowledgement number = tx_us
+//   - BGP stateless (P6e, spec §8): TCP/179 segments, each carrying one whole BGP message, with
+//     consistent sequence numbers per pseudo-session (flow); the marker moves to a TCP timestamp
+//     option (NOP NOP TS, data offset 8): TSval = tx_us, TSecr = seq; window = flow + 1, urgent = group
 // seq counts per flow from 0; tx_us is CLOCK_REALTIME in µs, low 32 bits.
 #pragma once
 
@@ -59,6 +62,13 @@ enum class SizeMode { Fixed, Range, Imix };
 enum class Payload { Zeros, Random, Incrementing };
 enum class Shape { Constant, OnOff, Ramp };
 
+struct BgpStateless {                              // P6e, T16
+  bool on = false;
+  int pct_announce = 70, pct_withdraw = 20, pct_keepalive = 8, pct_open = 1, pct_notification = 1;
+  int per_update = 10;                             // prefixes per UPDATE (announce and withdraw)
+  Cidr pool{0x0A000000u, 8};                       // NLRI are random /24s from here (payload only)
+};
+
 struct TrafficSpec {
   int node = 1;                                    // 0-255, into the IPv4 ID
   Mac src_mac{}, dst_mac{};
@@ -76,6 +86,7 @@ struct TrafficSpec {
   Payload payload = Payload::Zeros;                // T14
   bool marker = true;
   std::uint64_t seed = 1;
+  BgpStateless bgp{};                              // P6e: frames carry BGP messages instead
 };
 
 struct ShapeSpec {                                 // T2, T15
@@ -92,6 +103,7 @@ struct Flow {
   std::uint8_t proto = 17;
   std::uint16_t group = 0;
   std::uint32_t seq = 0;
+  std::uint32_t tcp_seq = 0, tcp_ack = 0;          // BGP stateless: the pseudo-session's byte stream
 };
 
 // Builds the frames of one sender. Not thread-safe: one builder per TX thread.
@@ -103,9 +115,16 @@ class FrameBuilder {
   double mean_frame() const;                       // mean wire size incl. FCS
   const std::vector<Flow>& flows() const { return flows_; }
   int next_size();                                 // exposed for tests (advances the size cycle)
+  static constexpr int kBgpTcpHdr = 32;            // TCP header with NOP NOP TS
 
  private:
   int build(std::uint8_t* out, Flow& f, int flow_id, int frame, std::uint32_t tx_us);
+  int build_bgp(std::uint8_t* out, Flow& f, int flow_id, std::uint32_t tx_us);
+  void make_bgp_templates();
+  struct BgpMsg { std::vector<std::uint8_t> bytes; std::uint32_t sum = 0; };
+  std::array<std::vector<BgpMsg>, 5> bgp_msgs_{};  // announce, withdraw, keepalive, open, notification
+  std::array<std::size_t, 5> bgp_pos_{};
+  std::vector<std::uint8_t> bgp_cycle_;            // message type order (100 entries, shuffled)
   TrafficSpec spec_;
   int first_flow_;
   std::vector<Flow> flows_;

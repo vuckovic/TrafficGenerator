@@ -26,6 +26,9 @@ const PRESETS = {
   ac2_imix: { label: "traffic.preset.ac2_imix", v: { rate: 992, unit: "mbps", dur: 660, ramp: 5, size: "imix" } },
   ac2_1518: { label: "traffic.preset.ac2_1518", v: { rate: 955, unit: "mbps", dur: 660, ramp: 5, size: "fixed", sizeArg: "1518" } },
   small_64: { label: "traffic.preset.small_64", v: { rate: 300, unit: "kpps", dur: 60, ramp: 5, size: "fixed", sizeArg: "64" } },
+  // P6e: BGP stateless; 100 prefixes per UPDATE keeps the frames near 470 B (about IMIX's packet rate)
+  bgp_smoke: { label: "traffic.preset.bgp_smoke", v: { rate: 190, unit: "mbps", dur: 60, ramp: 5, size: "imix", mode: "bgp", pu: 10 } },
+  ac2_bgp: { label: "traffic.preset.ac2_bgp", v: { rate: 992, unit: "mbps", dur: 660, ramp: 5, size: "imix", mode: "bgp", pu: 100 } },
 };
 
 let C = null;            // context from app.js: S, loadRun, renderAll, addEvent
@@ -39,7 +42,7 @@ export function initTraffic(ctx) {
   ps.append(el("option", { value: "", "data-t": "traffic.preset.custom", text: t("traffic.preset.custom") }));
   Object.entries(PRESETS).forEach(([k, p]) => ps.append(el("option", { value: k, "data-t": p.label, text: t(p.label) })));
   ps.addEventListener("change", (e) => { if (PRESETS[e.target.value]) applyPreset(PRESETS[e.target.value].v); });
-  ["trSize", "trShape"].forEach((id) => $(id).addEventListener("change", () => { argFields(); renderForm(); }));
+  ["trSize", "trShape", "trMode"].forEach((id) => $(id).addEventListener("change", () => { argFields(); renderForm(); }));
   $$("[data-view=traffic] section:first-child :is(input,select)").forEach((x) => x.addEventListener("input", () => { if (x.id !== "trPreset" && x.id !== "trName") $("trPreset").value = ""; renderForm(); }));
   $("trStart").addEventListener("click", startTraffic);
   $("trStop").addEventListener("click", stop);
@@ -50,11 +53,14 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 function applyPreset(v) {
   $("trRate").value = v.rate; $("trUnit").value = v.unit; $("trDur").value = v.dur; $("trRamp").value = v.ramp;
   $("trSize").value = v.size; $("trSizeArg").value = v.sizeArg || "";
+  $("trMode").value = v.mode || "ip"; if (v.pu) $("trBgpPu").value = v.pu;
   argFields(); renderForm();
 }
 
 function argFields() {
-  const sz = $("trSize").value, sh = $("trShape").value;
+  const sz = $("trSize").value, sh = $("trShape").value, bgp = $("trMode").value === "bgp";
+  document.querySelectorAll("[data-view=traffic] .ipOnly").forEach((x) => { x.hidden = bgp; });
+  document.querySelectorAll("[data-view=traffic] .bgpOnly").forEach((x) => { x.hidden = !bgp; });
   $("trSizeArg").hidden = sz === "imix";
   $("trSizeArg").placeholder = sz === "range" ? "64-1518" : "64";
   if (sz === "fixed" && !/^\d+$/.test($("trSizeArg").value)) $("trSizeArg").value = "64";
@@ -84,6 +90,7 @@ function spec() {
     dports: $("trDports").value.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x >= 0),
     dscp: n("trDscp"), ttl: n("trTtl"), payload: $("trPayload").value, marker: $("trMarker").checked,
     threads: n("trThreads"), sink_threads: n("trSinkThreads"),
+    mode: $("trMode").value, bgp_mix: [n("trBgpA"), n("trBgpW"), n("trBgpK"), n("trBgpO"), n("trBgpN")], bgp_per_update: n("trBgpPu"),
   };
 }
 
@@ -100,6 +107,8 @@ export function loadTrafficScenario(sc) {
   if (s.mix) { set("trTcp", s.mix[0]); set("trUdp", s.mix[1]); set("trIcmp", s.mix[2]); }
   set("trSrc", s.src); set("trDst", s.dst); set("trFlows", s.flows); set("trAddr", s.addr); set("trFlags", s.tcp_flags);
   set("trSport", s.sport); if (s.dports) $("trDports").value = s.dports.join(","); set("trDscp", s.dscp); set("trTtl", s.ttl);
+  $("trMode").value = s.mode || "ip"; set("trBgpPu", s.bgp_per_update);
+  if (s.bgp_mix) ["trBgpA", "trBgpW", "trBgpK", "trBgpO", "trBgpN"].forEach((id, i) => set(id, s.bgp_mix[i]));
   set("trPayload", s.payload); $("trMarker").checked = s.marker !== false; set("trThreads", s.threads); set("trSinkThreads", s.sink_threads);
   $("trPreset").value = "";
   argFields(); renderForm();
@@ -129,14 +138,14 @@ export function renderForm() {
   const ws = list.map((n) => (w && n === names[0] ? 0.7 : 1)), sum = ws.reduce((a, b) => a + b, 0) || 1;
   const parts = list.map((n, i) => `${n} ${num(rate * ws[i] / sum, unit === "mbps" ? 0 : 1)}`);
   let line = list.length ? t("traffic.split.line", { split: parts.join(" · "), unit: unit === "mbps" ? "Mbit/s L1" : "kpps" }) : t("traffic.no_senders");
-  if (unit === "mbps" && $("trSize").value === "imix") line += " · " + t("traffic.l2_estimate", { l2: num(rate * IMIX_L2, 0) });
+  if (unit === "mbps" && $("trSize").value === "imix" && $("trMode").value !== "bgp") line += " · " + t("traffic.l2_estimate", { l2: num(rate * IMIX_L2, 0) });
   $("trSplitLine").textContent = line;
   // warnings: the AC2 rate notes, and settings a DUT punts to its CPU
   const warn = [];
   const ttl = Number($("trTtl").value);
   if (ttl <= 1) warn.push(t("traffic.warn.ttl"));
   if (unit === "mbps" && list.length && rate * Math.max(...ws) / sum > 980) warn.push(t("traffic.warn.cap"));
-  if (Number($("trIcmp").value) > 20) warn.push(t("traffic.warn.icmp"));
+  if ($("trMode").value !== "bgp" && Number($("trIcmp").value) > 20) warn.push(t("traffic.warn.icmp"));
   if (!$("trMarker").checked) warn.push(t("traffic.warn.marker"));
   $("trWarn").textContent = warn.join(" ");
   const run = C.S.run;

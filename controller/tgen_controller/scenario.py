@@ -118,9 +118,18 @@ class Traffic(BaseModel):
     threads: int = Field(1, ge=1, le=4)                # TX threads per sender
     sink_threads: int = Field(3, ge=1, le=4)
     seed: int = 1
+    # P6e: BGP stateless (spec §8, T16): TCP/179 segments carrying whole BGP messages; size, mix,
+    # ports, flags and payload above then do not apply
+    mode: Literal["ip", "bgp"] = "ip"
+    bgp_mix: list[int] = [70, 20, 8, 1, 1]             # announce / withdraw / KEEPALIVE / OPEN / NOTIFICATION %
+    bgp_per_update: int = Field(10, ge=1, le=300)      # prefixes per UPDATE
 
     @model_validator(mode="after")
     def _check(self):
+        if len(self.bgp_mix) != 5 or min(self.bgp_mix) < 0 or sum(self.bgp_mix) != 100:
+            raise ValueError("traffic: the BGP message mix must add up to 100 %")
+        if self.mode == "bgp" and self.flows > 65535:
+            raise ValueError("traffic: BGP stateless takes at most 65 535 flows per node")
         if (self.rate_mbps is None) == (self.rate_kpps is None):
             raise ValueError("traffic: give a rate in Mbit/s or in kpps, not both")
         if len(self.mix) != 3 or min(self.mix) < 0 or sum(self.mix) != 100:

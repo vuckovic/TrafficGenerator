@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Data plane: parsing, frame builder, marker decoding and receive accounting (doc 11, §2).
 #include "tgen/dataplane.hpp"
+#include "tgen/bgp.hpp"
 
 #include <arpa/inet.h>
 #include <net/if.h>
@@ -209,6 +210,17 @@ FrameBuilder::FrameBuilder(const TrafficSpec& spec, int first_flow, int n_flows)
     const int span = std::max(1, spec_.sport_hi - spec_.sport_lo + 1);
     f.sport = static_cast<std::uint16_t>(spec_.sport_lo + static_cast<int>(splitmix(rng_) % span));
     f.dport = static_cast<std::uint16_t>(spec_.dports[splitmix(rng_) % spec_.dports.size()]);
+    if (spec_.bgp.on) {                            // a pseudo-session: client port -> 179
+      f.proto = 6;
+      f.dport = 179;
+      if (f.sport < 1024) f.sport = static_cast<std::uint16_t>(1024 + f.sport);
+      f.tcp_seq = static_cast<std::uint32_t>(splitmix(rng_));
+      f.tcp_ack = static_cast<std::uint32_t>(splitmix(rng_));
+    }
+  }
+  if (spec_.bgp.on) {
+    if (first_flow + n_flows > 65535) throw std::invalid_argument("BGP stateless: at most 65535 flows per node");
+    make_bgp_templates();
   }
   // payload after the marker (or from the start without a marker), with prefix sums for the L4 checksum
   payload_.assign(kMaxFrame, 0);
@@ -249,6 +261,18 @@ int FrameBuilder::next_size() {
 }
 
 double FrameBuilder::mean_frame() const {
+  if (spec_.bgp.on) {
+    const int pct[5] = {spec_.bgp.pct_announce, spec_.bgp.pct_withdraw, spec_.bgp.pct_keepalive, spec_.bgp.pct_open,
+                        spec_.bgp.pct_notification};
+    double m = 0;
+    for (int t = 0; t < 5; ++t) {
+      if (bgp_msgs_[t].empty()) continue;
+      double a = 0;
+      for (const auto& x : bgp_msgs_[t]) a += static_cast<double>(x.bytes.size());
+      m += pct[t] / 100.0 * (a / static_cast<double>(bgp_msgs_[t].size()) + 14 + 20 + kBgpTcpHdr + kFcs);
+    }
+    return m;
+  }
   switch (spec_.size_mode) {
     case SizeMode::Imix: return (7 * 64 + 4 * 594 + 1518) / 12.0;
     case SizeMode::Range: return (spec_.size_lo + spec_.size_hi) / 2.0;
@@ -261,7 +285,112 @@ int FrameBuilder::next(std::uint8_t* out, std::uint32_t tx_us) {
   Flow& f = flows_[flow_pos_];
   const int id = first_flow_ + static_cast<int>(flow_pos_);
   flow_pos_ = (flow_pos_ + 1) % flows_.size();
+  if (spec_.bgp.on) return build_bgp(out, f, id, tx_us);
   return build(out, f, id, next_size(), tx_us);
+}
+
+// ---- BGP stateless (P6e): pre-encoded messages, one whole message per TCP segment
+void FrameBuilder::make_bgp_templates() {
+  namespace b = tgen::bgp;
+  const auto& g = spec_.bgp;
+  const int pct[5] = {g.pct_announce, g.pct_withdraw, g.pct_keepalive, g.pct_open, g.pct_notification};
+  if (pct[0] + pct[1] + pct[2] + pct[3] + pct[4] != 100 || *std::min_element(pct, pct + 5) < 0)
+    throw std::invalid_argument("BGP message mix must add up to 100");
+  if (g.per_update < 1 || g.per_update > 300) throw std::invalid_argument("prefixes per UPDATE: 1-300");
+  if (g.pool.len > 24) throw std::invalid_argument("BGP prefix pool must be /24 or larger");
+  const std::uint64_t n24 = std::uint64_t{1} << (24 - g.pool.len);
+  auto rand_prefixes = [&](int n) {
+    std::vector<b::Prefix> v;
+    for (int i = 0; i < n; ++i)
+      v.push_back(b::Prefix::make(g.pool.net + static_cast<std::uint32_t>((splitmix(rng_) % n24) << 8), 24));
+    return v;
+  };
+  auto add = [&](int t, std::vector<std::uint8_t> bytes) {
+    if (bytes.size() + 14 + 20 + kBgpTcpHdr + kFcs > static_cast<std::size_t>(kMaxFrame))
+      throw std::invalid_argument("BGP message too large for one frame; fewer prefixes per UPDATE");
+    BgpMsg m;
+    m.sum = csum_add(0, bytes.data(), bytes.size());
+    m.bytes = std::move(bytes);
+    bgp_msgs_[static_cast<std::size_t>(t)].push_back(std::move(m));
+  };
+  constexpr int kVariants = 64;
+  for (int i = 0; i < kVariants; ++i) {
+    const std::uint32_t asn = 4200000000u + static_cast<std::uint32_t>(spec_.node) * 1000u + static_cast<std::uint32_t>(i);
+    const std::uint32_t nh = spec_.src.front().net + 1 + static_cast<std::uint32_t>(i % 200);
+    if (pct[0]) {
+      b::PathAttributes a;
+      a.as_path = {asn, 4200000000u + static_cast<std::uint32_t>(splitmix(rng_) % 1000000)};
+      a.next_hop = nh;
+      const auto nlri = rand_prefixes(g.per_update);
+      add(0, b::encode_update({}, &a, nlri, true));
+    }
+    if (pct[1]) {
+      const auto wd = rand_prefixes(g.per_update);
+      add(1, b::encode_update(wd, nullptr, {}, true));
+    }
+    if (pct[3] && i < 8) {
+      b::Capabilities caps;
+      caps.asn = asn;
+      add(3, b::encode_open(asn, 90, nh, caps));
+    }
+    if (pct[4] && i < 4) add(4, b::encode_notification(6, static_cast<std::uint8_t>(i % 2 ? 4 : 2)));   // Cease
+  }
+  if (pct[2]) add(2, b::encode_keepalive());
+  for (int t = 0; t < 5; ++t)
+    for (int k = 0; k < pct[t]; ++k) bgp_cycle_.push_back(static_cast<std::uint8_t>(t));
+  for (std::size_t i = bgp_cycle_.size() - 1; i > 0; --i) std::swap(bgp_cycle_[i], bgp_cycle_[splitmix(rng_) % (i + 1)]);
+}
+
+int FrameBuilder::build_bgp(std::uint8_t* o, Flow& f, int flow_id, std::uint32_t tx_us) {
+  const std::size_t t = bgp_cycle_[cycle_pos_];
+  cycle_pos_ = (cycle_pos_ + 1) % bgp_cycle_.size();
+  auto& pool = bgp_msgs_[t];
+  const BgpMsg& msg = pool[bgp_pos_[t]];
+  bgp_pos_[t] = (bgp_pos_[t] + 1) % pool.size();
+  const int seg = kBgpTcpHdr + static_cast<int>(msg.bytes.size());
+  const int len = 14 + 20 + seg;
+  std::memcpy(o, spec_.dst_mac.data(), 6);
+  std::memcpy(o + 6, spec_.src_mac.data(), 6);
+  o[12] = 0x08; o[13] = 0x00;
+  std::uint8_t* ip = o + 14;
+  ip[0] = 0x45;
+  ip[1] = static_cast<std::uint8_t>((spec_.dscp & 0x3f) << 2);
+  put16(ip + 2, static_cast<std::uint32_t>(20 + seg));
+  put16(ip + 4, (std::uint32_t{kIdTag} << 8) | static_cast<std::uint8_t>(spec_.node));
+  put16(ip + 6, 0x4000);
+  ip[8] = static_cast<std::uint8_t>(spec_.ttl);
+  ip[9] = 6;
+  put16(ip + 10, 0);
+  put32(ip + 12, f.src);
+  put32(ip + 16, f.dst);
+  put16(ip + 10, csum_fold(csum_add(0, ip, 20)));
+  std::uint8_t* l4 = ip + 20;
+  const std::uint32_t seq = f.seq++;
+  put16(l4, f.sport);
+  put16(l4 + 2, f.dport);
+  put32(l4 + 4, f.tcp_seq);
+  put32(l4 + 8, f.tcp_ack);
+  l4[12] = (kBgpTcpHdr / 4) << 4;
+  l4[13] = 0x18;                                   // PSH, ACK
+  // window = flow + 1: a zero window would make the capture show "TCP Zero Window" warnings
+  put16(l4 + 14, spec_.marker ? static_cast<std::uint32_t>(flow_id + 1) : 64240);
+  put16(l4 + 16, 0);
+  put16(l4 + 18, spec_.marker ? f.group : 0);
+  l4[20] = 1; l4[21] = 1; l4[22] = 8; l4[23] = 10;  // NOP NOP TS
+  put32(l4 + 24, tx_us);
+  put32(l4 + 28, seq);
+  std::memcpy(l4 + kBgpTcpHdr, msg.bytes.data(), msg.bytes.size());
+  f.tcp_seq += static_cast<std::uint32_t>(msg.bytes.size());
+  std::uint8_t ph[12];
+  put32(ph, f.src);
+  put32(ph + 4, f.dst);
+  ph[8] = 0;
+  ph[9] = 6;
+  put16(ph + 10, static_cast<std::uint32_t>(seg));
+  std::uint64_t sum = std::uint64_t{csum_add(csum_add(0, ph, 12), l4, kBgpTcpHdr)} + msg.sum;
+  while (sum >> 32) sum = (sum & 0xffffffff) + (sum >> 32);
+  put16(l4 + 16, csum_fold(static_cast<std::uint32_t>(sum)));
+  return std::max(len + kFcs, kMinFrame);
 }
 
 int FrameBuilder::build(std::uint8_t* o, Flow& f, int flow_id, int frame, std::uint32_t tx_us) {
@@ -362,6 +491,14 @@ bool decode(const std::uint8_t* f, std::size_t len, Marker& m) {
   m.node = ip[5];
   m.proto = ip[9];
   const std::uint8_t* l4 = ip + ihl;
+  if (m.proto == 6 && (l4[12] >> 4) == 8 && len >= 14 + ihl + 32 && l4[20] == 1 && l4[21] == 1 && l4[22] == 8 &&
+      l4[23] == 10) {                              // BGP stateless: marker in the timestamp option
+    m.tx_us = get32(l4 + 24);
+    m.seq = get32(l4 + 28);
+    m.flow = static_cast<int>(get16(l4 + 14)) - 1;
+    m.group = static_cast<int>(get16(l4 + 18));
+    return true;
+  }
   if (m.proto == 6) {
     m.seq = get32(l4 + 4);
     m.tx_us = get32(l4 + 8);
