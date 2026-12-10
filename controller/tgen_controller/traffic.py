@@ -192,13 +192,20 @@ class TrafficMixin:
                 nodes.append({"node": a.node.name, "error": str(s)[:120]})
                 continue
             role = s.get("role")
+            seen = c.traffic_last_t
+            stale = s.get("state") == "finished" and seen.get(a.node.name) == s.get("t")
+            seen[a.node.name] = s.get("t")
+            if stale:
+                # a finished job keeps its last 1 s sample; after it was shown once, show the node as stopped
+                s = {**s, "l2_mbps": 0.0, "l1_mbps": 0.0, "pps": 0.0, "cpu": None, "cpu_core_max": None}
             cpu = s.get("cpu")
             if cpu is not None and s.get("pps"):
                 c.node_cpu.setdefault(a.node.name, []).append(cpu)
             row = {"node": a.node.name, "role": role, "state": s.get("state"), "l2_mbps": round(s.get("l2_mbps", 0), 1),
                    "l1_mbps": round(s.get("l1_mbps", 0), 1), "kpps": round(s.get("pps", 0) / 1e3, 1),
                    "cpu_pct": round(cpu, 1) if cpu is not None else None,
-                   "cpu_core_max": round(s.get("cpu_core_max", 0), 1), "frames": s.get("frames", 0)}
+                   "cpu_core_max": round(s["cpu_core_max"], 1) if s.get("cpu_core_max") is not None else None,
+                   "frames": s.get("frames", 0)}
             if s.get("error"):
                 row["error"] = s["error"][:120]
             nodes.append(row)
@@ -311,6 +318,9 @@ def traffic_report(d: Path, health_max: dict, state: str) -> dict:
     for p in sorted(d.glob("traffic-send-*.json")):
         senders[p.stem.removeprefix("traffic-send-")] = json.loads(p.read_text())
     per_node, sent_all, got_all = [], 0, 0
+    # steady part: after the ramp-up, up to the senders' last full second
+    sent_t = [p["t"] for r in senders.values() for p in r.get("series", []) if p.get("pps")]
+    lo_s, hi_s = tr.get("ramp_up_s", 0) + 1, min(tr.get("duration_s", 0), max(sent_t, default=0) - 1)
     pn = (sink or {}).get("per_node", {})
     for name, r in senders.items():
         sent = r.get("frames", 0)
@@ -318,10 +328,14 @@ def traffic_report(d: Path, health_max: dict, state: str) -> dict:
         lost = max(0, sent - got) if got is not None else None
         sent_all += sent
         got_all += got or 0
-        per_node.append({"node": name, "rate_l1_mbps": (meta.get("rates", {}).get(name) or [None])[0],
+        st = [p for p in r.get("series", []) if lo_s <= p.get("t", -1) <= hi_s]
+        per_node.append({"node": name,
+                         "l2_mbps_steady": round(sum(p["l2_mbps"] for p in st) / len(st), 1) if st else None,
+                         "kpps_steady": round(sum(p.get("pps", 0) for p in st) / len(st) / 1e3, 1) if st else None, "rate_l1_mbps": (meta.get("rates", {}).get(name) or [None])[0],
                          "sent": sent, "received": got, "lost": lost,
                          "loss_pct": round(100 * lost / sent, 4) if lost is not None and sent else None,
                          "l2_mbps": round(r.get("l2_mbps", 0), 1), "l1_mbps": round(r.get("l1_mbps", 0), 1),
+                         "kpps": round(sent / r["duration_s"] / 1e3, 1) if r.get("duration_s") else None,
                          "cpu_p95": round(r.get("cpu_p95", 0), 1), "cpu_core_max_p95": round(r.get("cpu_core_max_p95", 0), 1),
                          "ring_full": r.get("ring_full"), "error": r.get("error")})
     lost_all = max(0, sent_all - got_all) if sink else None
@@ -329,8 +343,7 @@ def traffic_report(d: Path, health_max: dict, state: str) -> dict:
     # steady part of the sink's series: after the ramp-up, up to the senders' end
     steady = []
     if sink:
-        sent_t = [p["t"] for r in senders.values() for p in r.get("series", []) if p.get("pps")]
-        lo, hi = tr.get("ramp_up_s", 0) + 1, min(tr.get("duration_s", 0), max(sent_t, default=0) - 1)   # last second may be partial
+        lo, hi = lo_s, hi_s
         steady = [p for p in sink.get("series", []) if lo <= p.get("t", -1) <= hi]
     rx_steady = round(sum(p["l2_mbps"] for p in steady) / len(steady), 1) if steady else None
     best10 = best_window(sink.get("series", []), AC2_WINDOW_S) if sink else None
@@ -343,10 +356,12 @@ def traffic_report(d: Path, health_max: dict, state: str) -> dict:
            "totals": {"sent": sent_all, "received": got_all if sink else None, "lost": lost_all, "loss_pct": loss,
                       "tx_l2_mbps": round(sum(r.get("l2_mbps", 0) for r in senders.values()), 1),
                       "tx_l1_mbps": round(sum(r.get("l1_mbps", 0) for r in senders.values()), 1),
+                      "tx_l2_mbps_steady": round(sum(n["l2_mbps_steady"] or 0 for n in per_node), 1) if per_node else None,
                       "rx_l2_mbps_steady": rx_steady,
                       "rx_l2_mbps_best_10min": round(best10, 1) if best10 is not None else None},
            "per_node": per_node, "cpu_node_p95": cpu, "controller_health_max": health_max}
     if sink:
+        rep["sink_kpps_steady"] = round(sum(p.get("pps", 0) for p in steady) / len(steady) / 1e3, 1) if steady else None
         rep["sink"] = {k: sink.get(k) for k in ("frames", "l2_mbps", "gap_lost", "reordered", "foreign", "ring_drops",
                                                 "latency_us", "cpu_p95", "cpu_core_max_p95", "cpu_per_core_p95", "rx_path")}
     # series for the report chart: per second TX (sum of senders) and RX (sink), L2 Mbit/s
@@ -383,7 +398,8 @@ def traffic_summary_text(rep: dict) -> str:
     rate = f"{tr['rate_mbps']:g} Mbit/s L1" if tr.get("rate_mbps") else f"{tr.get('rate_kpps'):g} kpps"
     lines = [f"run {rep['run_id']}: traffic {rate}, size {tr['size']}, {tr['duration_s']:g} s, "
              f"{len(rep['per_node'])} senders -> {rep.get('sink_node') or 'no sink'} via {rep.get('next_hop')} ({rep['state']})",
-             f"sent          : {t['sent']:,} frames, {t['tx_l2_mbps']} Mbit/s L2 ({t['tx_l1_mbps']} L1) average"]
+             f"sent          : {t['sent']:,} frames, steady {t.get('tx_l2_mbps_steady')} Mbit/s L2, "
+             f"{t['tx_l2_mbps']} Mbit/s L2 ({t['tx_l1_mbps']} L1) over the whole run"]
     if rep.get("sink"):
         L = rep["sink"]["latency_us"] or {}
         lines += [f"received      : {t['received']:,} frames, steady {t['rx_l2_mbps_steady']} Mbit/s L2, "

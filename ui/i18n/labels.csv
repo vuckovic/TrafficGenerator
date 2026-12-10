@@ -1006,3 +1006,8 @@ traffic.report.k.reorder,text,Reordered · sink ring drops,Ван редосле
 traffic.report.lat,text,One-way latency (sender → sink),Једносмерно кашњење (пошиљалац → пријемник)
 traffic.report.chart,heading,Sent and received rate (L2 Mbit/s per second),Брзина слања и пријема (L2 Mbit/s по секунди)
 traffic.report.lat_h,heading,Latency at the sink (µs),Кашњење на пријемнику (µs)
+traffic.final.avg,text,average · {l1} L1,просек · {l1} L1
+traffic.final.steady,text,steady part · {kpps} kpps,стабилни део · {kpps} kpps
+traffic.final.lost,text,{n} of {m} frames lost,изгубљено {n} од {m} оквира
+traffic.final.note,text,"Run figures: rates are the steady part after the ramp‑up; CPU and busiest core are p95 over the seconds with traffic.","Резултати теста: брзине су стабилни део после постепеног повећања; CPU и најоптерећеније језгро су p95 током секунди са саобраћајем."
+traffic.final.steady_avg,text,steady part · whole run {avg},стабилни део · цео тест {avg}
