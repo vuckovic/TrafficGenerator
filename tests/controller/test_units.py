@@ -345,3 +345,30 @@ def test_cisco_dataplane_settings_are_undone():
     done = d.dataplane_restore(st)
     assert sent[1] == ["interface Gi0/0/1", " ip redirects", "no ip route 10.0.0.0 255.0.0.0 Null0 254"]
     assert len(done) == 2
+
+
+def test_dataplane_destinations_skip_overlapping_prefixes():
+    from tgen_controller.dataplane import destinations
+    plans = {"A": {"routers": [{"name": "R01", "prefixes": ["10.1.0.0/24", "10.1.1.0/24", "10.2.0.0/25"]}]},
+             "B": {"routers": [{"name": "R02", "prefixes": ["10.1.0.64/26", "10.2.0.0/24", "10.3.0.0/24"]}]}}
+    dst, grp = destinations(plans, 4, 1)
+    # 10.1.0.0/24 (R01) holds R02's /26, 10.2.0.0/25 (R01) sits in R02's /24: neither measures its router
+    assert sorted(d for d, g in zip(dst, grp) if g == 1) == ["10.1.1.0/24"]
+    assert sorted(d for d, g in zip(dst, grp) if g == 2) == ["10.3.0.0/24"]
+
+
+def test_f11_counts_only_frames_on_the_routers_node():
+    sys.path.insert(0, str(REPO / "tools"))
+    from tgen.f11 import evaluate
+    t0_ns = 3_000_000 * 1_000_000_000
+    t0 = t0_ns // 1_000_000
+    own = [50] * 200 + [0] * 50 + [50] * 150
+    away = [0] * 200 + [10] * 50 + [0] * 150          # during the flap part of R01's traffic reaches CMNODE02
+    sinks = {"CMNODE01": {"t_start_ns": t0_ns, "bin_ms": 100, "bins": {"2.1": own}},
+             "CMNODE02": {"t_start_ns": t0_ns, "bin_ms": 100, "bins": {"1.2": [50] * 400, "1.1": away, "1.9": [1] * 400}}}
+    phases = [{"idx": 3, "type": "flap", "at_ms": t0 + 20_000, "params": {"selected": ["R01"]}}]
+    r = evaluate(sinks, phases, [{"name": "R01", "node": "CMNODE01"}, {"name": "R02", "node": "CMNODE02"}], t0, t0 + 40_000)
+    g = r["events"][0]["groups"][0]
+    assert g["blackhole_s"] == 5.0
+    assert r["delivered_elsewhere"] == {"R01": 500} and r["unknown_groups"] == {"G9": 400}
+    assert [ln["name"] for ln in r["figure"]["lines"]] == ["R01", "others"]

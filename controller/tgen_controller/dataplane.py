@@ -55,16 +55,53 @@ def check_dataplane(dp, role: str, router_nodes: list[str], node_weights: dict[s
     return senders
 
 
+class _Owners:
+    """Which router holds each prefix, to find prefixes that overlap (contain or sit inside) a prefix of
+    another router. Traffic to those does not measure the router: a covering prefix of another router
+    keeps carrying it when the router's own route is withdrawn, and a more specific one takes part of it."""
+
+    def __init__(self, prefixes_by_router: dict[int, list[str]]):
+        import ipaddress
+        self.owner: dict[tuple[int, int], int] = {}
+        for g, pl in prefixes_by_router.items():
+            for x in pl:
+                n = ipaddress.ip_network(x)
+                self.owner[(int(n.network_address), n.prefixlen)] = g
+        self.starts = sorted((k[0], k[1], g) for k, g in self.owner.items())
+        self.keys = [x[0] for x in self.starts]
+
+    def overlaps(self, prefix: str, g: int) -> bool:
+        import bisect
+        import ipaddress
+        n = ipaddress.ip_network(prefix)
+        a, ln = int(n.network_address), n.prefixlen
+        for L in range(1, ln):                                   # a supernet held by another router
+            if self.owner.get((a & ~((1 << (32 - L)) - 1) & 0xFFFFFFFF, L), g) != g:
+                return True
+        end = a + (1 << (32 - ln)) - 1                           # a subnet held by another router
+        i = bisect.bisect_left(self.keys, a)
+        while i < len(self.starts) and self.starts[i][0] <= end:
+            if self.starts[i][2] != g and self.starts[i][1] > ln:
+                return True
+            i += 1
+        return False
+
+
 def destinations(plans: dict[str, dict], per_router: int, seed: int) -> tuple[list[str], list[int]]:
     """Sampled prefixes of every router, interleaved round-robin over the routers, so flow k goes to
-    router k % routers (the agent maps flow id -> dst index id % len(dst))."""
+    router k % routers (the agent maps flow id -> dst index id % len(dst)). Prefixes that overlap
+    another router's prefix are skipped (_Owners)."""
     rs = sorted((r for p in plans.values() for r in p.get("routers", [])), key=lambda r: group_of(r["name"]))
+    own = _Owners({group_of(r["name"]): r["prefixes"] for r in rs})
     rnd = random.Random(seed)
+    k = max(1, min(per_router, (MAX_DST // max(1, len(rs)))))
     picks = []
     for r in rs:
-        pre = list(r["prefixes"])
-        picks.append((group_of(r["name"]), rnd.sample(pre, min(per_router, len(pre)))))
-    k = max(1, min(per_router, (MAX_DST // max(1, len(rs)))))
+        g = group_of(r["name"])
+        order = list(r["prefixes"])
+        rnd.shuffle(order)
+        got = [x for x in _first(order, lambda x: not own.overlaps(x, g), k)]
+        picks.append((g, got or order[:k]))
     dst, grp = [], []
     for j in range(k):
         for g, pl in picks:
@@ -72,6 +109,16 @@ def destinations(plans: dict[str, dict], per_router: int, seed: int) -> tuple[li
                 dst.append(pl[j])
                 grp.append(g)
     return dst, grp
+
+
+def _first(items, ok, n):
+    out = []
+    for x in items:
+        if ok(x):
+            out.append(x)
+            if len(out) == n:
+                break
+    return out
 
 
 def sources(plan: dict, n: int = 32) -> list[str]:
@@ -130,7 +177,8 @@ class DataPlaneMixin:
         senders = check_dataplane(dp, role, router_nodes, weights, self.limits(), c.dut_info.get("link_mbps"))
         await self._dp_check_agents(c, c.agents)
         dur = float(min(c.sc.limits.max_duration_s, self.limits()["max_duration_s"]))
-        jobs = dataplane_jobs(c.id, dp, c.plans, senders, weights, dut_ip, dur, self.cfg.traffic_iface)
+        jobs = await asyncio.to_thread(dataplane_jobs, c.id, dp, c.plans, senders, weights, dut_ip, dur,
+                                       self.cfg.traffic_iface)
         for n, js in jobs.items():
             (c.dir / f"traffic-job-{n}.json").write_text(json.dumps(js))
         if c.dut:
