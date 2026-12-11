@@ -19,7 +19,7 @@ from . import REPO, __version__, auth
 from .engine import LIMIT_DEFAULTS, Busy, Engine, LimitError
 from .health import Health
 from .live import Hub
-from .scenario import PRESETS, Dut, Scenario
+from .scenario import PRESETS, Dut, MrtSource, Scenario
 from .scheme import STEPS, SchemeError, SchemeRunner
 from .settings import Settings, load
 from .store import Store, now_ms
@@ -63,6 +63,16 @@ class Limits(BaseModel):
     # prefixes (real public addresses) may go to a hardware DUT, which installs them in its FIB
     mrt_exclude: list[str] = Field(default_factory=list, max_length=200)
     mrt_on_hardware: bool = False
+
+
+class MrtFetch(BaseModel):
+    """P6f: download an MRT dump on the controller. Module level: with postponed annotations
+    FastAPI cannot see a model defined inside create_app and takes it for a query parameter."""
+    url: str = Field(max_length=500)
+
+
+class MrtPreview(MrtSource):
+    seed: int = 1
 
 
 class DutAction(BaseModel):
@@ -328,7 +338,6 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
 
     # ---------------------------------------------------------- MRT import (P6f, D4)
     from .mrtstore import MrtStoreError
-    from .scenario import MrtSource
 
     @app.get("/api/mrt", dependencies=S)
     async def mrt_list():
@@ -341,9 +350,6 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             return await engine.mrt.upload(name, request.stream())
         except MrtStoreError as e:
             raise HTTPException(413 if "larger" in str(e) else 422, str(e))
-
-    class MrtFetch(BaseModel):
-        url: str = Field(max_length=500)
 
     @app.post("/api/mrt/fetch", status_code=202, dependencies=S)
     async def mrt_fetch(body: MrtFetch):
@@ -374,9 +380,6 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         _mrt_get(mid)
         engine.mrt.delete(mid)
         return {"ok": True}
-
-    class MrtPreview(MrtSource):
-        seed: int = 1
 
     @app.post("/api/mrt/{mid}/preview", dependencies=S)
     async def mrt_preview(mid: str, body: dict):
