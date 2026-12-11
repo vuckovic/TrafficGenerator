@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 
 from .settings import Node
+
+
+BIG = 256 * 1024
 
 
 class AgentError(RuntimeError):
@@ -25,7 +29,10 @@ class Agent:
         except httpx.HTTPError as e:
             raise AgentError(f"{self.node.name}: {method} {path}: {e.__class__.__name__} {e}") from e
         try:
-            data = r.json() if r.content else {}
+            if len(r.content) > BIG:     # P7c: a large result (MBs) is parsed off the event loop
+                data = await asyncio.to_thread(json.loads, r.content)
+            else:
+                data = r.json() if r.content else {}
         except ValueError:
             data = {"error": r.text[:200]}
         if r.status_code not in ok:

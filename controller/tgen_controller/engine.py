@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures as cf
 import json
+import logging
 import multiprocessing
 import os
 import shutil
@@ -29,6 +30,8 @@ from .dataplane import DataPlaneMixin
 from .load import LoadMixin, load_report
 from .traffic import TrafficMixin, check_traffic, traffic_report, traffic_summary_text
 
+log = logging.getLogger("tgen.engine")
+
 LEAD_MS = 1000          # phases are scheduled this far ahead, so every node switches at the same moment
 END_GRACE_MS = 5000     # teardown -> end (doc 07: everyone first receives everyone's withdrawals)
 TICK_S = 1.0
@@ -44,7 +47,8 @@ class LimitError(ValueError):
 
 LIMIT_DEFAULTS = {"max_routers": 180, "max_prefixes_total": 2_000_000, "max_duration_s": 3600.0,
                   "max_rate_mbps": 1000.0, "subnet_allow": [],
-                  "mrt_exclude": [], "mrt_on_hardware": False}   # P6f
+                  "mrt_exclude": [], "mrt_on_hardware": False,   # P6f
+                  "keep_runs": 0, "keep_runs_gb": 10.0, "keep_mrt": 5}   # P7c retention
 
 
 class StopRun(Exception):
@@ -286,6 +290,17 @@ class Engine(TrafficMixin, DataPlaneMixin, LoadMixin):
                 await self._traffic_finish(c, result_state, error)
             else:
                 await self._finish(c, result_state, error)
+            await self.prune()
+
+    async def prune(self) -> dict:
+        """P7c: retention after every run (and at start-up); never fails a run."""
+        from .retention import prune
+        try:
+            r = await asyncio.to_thread(prune, self.store, self.mrt, self.limits())
+        except Exception as e:  # noqa: BLE001
+            log.warning("retention failed: %s", e)
+            return {"runs": [], "mrt": [], "freed": 0, "error": str(e)}
+        return r
 
     async def _deadline(self, c: Ctx) -> None:
         limit = min(c.sc.limits.max_duration_s, self.limits()["max_duration_s"])
@@ -337,6 +352,9 @@ class Engine(TrafficMixin, DataPlaneMixin, LoadMixin):
             raise RuntimeError(f"{routes} routes is above the route limit of {info['max_routes']} for {info['label']}")
         if d.configure and adapter:
             c.dut = make_dut(info, d)
+            if info.get("user_default"):   # P7c: the run log names the user that will be tried
+                self._event("dut", "info", f"SSH user empty: logging in as {info['user_default']}, "
+                                           f"the default for {info['label']}")
             res = await asyncio.to_thread(c.dut.resources)
             c.dut_info["resources"] = res
             self._event("dut", "info", f"DUT: {res.get('summary')}")
@@ -700,7 +718,8 @@ class Engine(TrafficMixin, DataPlaneMixin, LoadMixin):
                 if isinstance(r, Exception):
                     self._event("result", "warning", f"no result from {a.node.name}: {r}")
                     continue
-                (c.dir / f"result-{a.node.name}.json").write_text(json.dumps(r))
+                # P7c: serialised and written off the event loop (the live view keeps its pace)
+                await asyncio.to_thread(_write_json, c.dir / f"result-{a.node.name}.json", r)
                 results.append(r)
             await each(c.agents, lambda a: a.delete(), return_exceptions=True)
         if c.dut:
@@ -849,11 +868,24 @@ def make_plan(cfg: Settings, sc: Scenario, rid: str, dut_ip: str, asn: int, role
 
 
 # ---------------------------------------------------------------------- analysis (separate process)
+def _write_json(path: Path, data) -> None:
+    path.write_text(json.dumps(data))
+
+
+def _packages() -> dict:
+    """P7c: the software versions of this run, in the report (docs/12 §2)."""
+    try:
+        from .versions import installed
+        return installed()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def analyse_traffic(rdir: str, health_max: dict, state: str) -> dict:
     """Traffic run (P6c): report.json and summary.txt with AC2 / AC3; returns the stored summary."""
     d = Path(rdir)
     rep = traffic_report(d, health_max, state)
-    rep["version"] = {"controller": __version__}
+    rep["version"] = {"controller": __version__, "packages": _packages()}
     (d / "report.json").write_text(json.dumps(rep, indent=1))
     (d / "summary.txt").write_text(traffic_summary_text(rep))
     t = rep["totals"]
@@ -880,7 +912,8 @@ def analyse(rdir: str, cpu: dict, dut_info: dict, health_max: dict, state: str,
     rep["cpu_node_p95"] = cpu
     rep["dut"] = {k: v for k, v in dut_info.items() if k not in ("resources",)}
     rep["controller_health_max"] = health_max
-    rep["version"] = {"controller": __version__, "agents": sorted({r.get("version") for r in results})}
+    rep["version"] = {"controller": __version__, "agents": sorted({r.get("version") for r in results}),
+                      "packages": _packages()}
     g = gate(rep, cpu, role=role, reference_dut=reference)
     rep["gate"] = [{"name": n, "passed": p, "detail": det} for n, p, det in g]
     do = rep.get("dut_output") or {}

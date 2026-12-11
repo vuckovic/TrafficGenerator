@@ -205,6 +205,7 @@ def main() -> int:
         f'password_hash = "{hash_password(PASSWORD)}"\n'
         f'data_dir = "{work / "data"}"\ncluster_env = "{work / "cluster.env"}"\n'
         f'agent_token_file = "{work / "token"}"\ntraffic_iface = "lo"\nsecure_cookie = false\n'
+        "mrt_fetch_private = true\n"   # the download test serves the dump on loopback
         "max_duration_s = 600\n\n[agents]\n" + "".join(f'{n} = "127.0.0.1:{p}"\n' for n, p in ports.items()))
     (work / "sim").mkdir()
     env = os.environ | {"TGEN_CONTROLLER_CONFIG": str(work / "controller.toml"), "SIM_ROOT": str(work / "sim"),
@@ -499,6 +500,37 @@ def main() -> int:
         check(c2.post("/api/login", json={"password": "another-password-1"}).status_code == 200, "login with the new password")
         c2.post("/api/password", json={"current": "another-password-1", "new": PASSWORD})
         check(c2.post("/api/login", json={"password": PASSWORD}).status_code == 200, "password changed back")
+        check(c2.get("/api/runs").status_code == 200, "the browser that changed the password stays logged in")
+        check(c.get("/api/runs").status_code == 401, "a password change ends the other sessions (P7c)")
+        c.post("/api/login", json={"password": PASSWORD})
+        # --- P7c: storage, pins, security headers, WebSocket origin
+        sto = c.get("/api/settings/storage").json()
+        check(sto.get("runs", 0) >= 3 and sto.get("disk_free", 0) > 0, f"storage usage ({sto.get('runs')} runs)")
+        check(c.put(f"/api/runs/{done}/pin", json={"pinned": True}).json().get("pinned") is True
+              and c.get(f"/api/runs/{done}").json().get("pinned") is True, "run pinned")
+        lim = c.get("/api/settings/limits").json()["limits"]
+        c.put("/api/settings/limits", json=lim | {"keep_runs": 1, "keep_runs_gb": 0, "keep_mrt": 1})
+        before = {r["id"] for r in c.get("/api/runs?limit=500").json()}
+        pr = c.post("/api/settings/storage/prune").json()
+        after = {r["id"] for r in c.get("/api/runs?limit=500").json()}
+        check(done in after and len(after) == len(before) - len(pr["runs"]) and pr["runs"],
+              f"retention deleted {len(pr['runs'])} runs, kept the pinned one")
+        c.put("/api/settings/limits", json=lim)
+        hdr = c.get("/").headers
+        check("script-src 'self'" in hdr.get("content-security-policy", "") and hdr.get("x-frame-options") == "DENY",
+              "security headers (CSP, no framing)")
+        try:
+            from websockets.sync.client import connect as ws_connect
+            try:
+                with ws_connect(f"ws://127.0.0.1:{PORT}/ws/live", origin="https://evil.example",
+                                additional_headers={"Cookie": f"tgen_session={c.cookies.get('tgen_session')}"}) as w:
+                    w.recv(timeout=3)
+                    cross = "open"
+            except Exception as e:  # noqa: BLE001
+                cross = str(e)
+            check("4403" in cross or "HTTP 403" in cross, f"cross-site WebSocket refused ({cross[:80]})")
+        except ImportError:
+            print("  (websockets not installed: cross-site WebSocket check skipped)")
         cl = c.get("/api/cluster").json()["nodes"]
         check(all(n.get("host") and n["host"].get("mem_total_mb") and "link" in n["host"] for n in cl), "node status: memory, link (agent 0.4.2)")
         check(c.post("/api/nodes/CMNODE09/restart").status_code == 404, "restart of an unknown node refused")

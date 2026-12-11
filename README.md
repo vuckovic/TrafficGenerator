@@ -3,7 +3,7 @@
 Distributed BGP and TCP/IP traffic generator for IXP research, running on a
 6‑node Raspberry Pi CM5 cluster (DeskPi Super6C).
 
-**Status:** cluster validated (`docs/02-cluster-baseline.md`), specification frozen v1.0, UI design locked; **P2 (BGP router emulator) built and tested locally** — `docs/05-p2-bgp-emulator.md`.
+**Status (2026‑12‑11):** P1–P6 done; P7 under way (`docs/12-p7-hardening-acceptance.md`). The acceptance run with AC1–AC6 all PASS is `r-20261211-190704`; P7c hardening is next, then real‑DUT validation (P7b) and the user guide (P7d). The web interface runs at `https://bgp.elfak.net:8443` (controller on CMNODE01, agents on all six nodes).
 
 | Path | Purpose |
 |---|---|
@@ -12,9 +12,12 @@ Distributed BGP and TCP/IP traffic generator for IXP research, running on a
 | `docs/02-cluster-baseline.md` | Accepted cluster test result (reference) |
 | `docs/03-specification.md` | Full specification (draft, open decisions D1–D8) |
 | `docs/04-ui-controls.md` | Web interface controls (frozen) |
-| `docs/05-p2-bgp-emulator.md` | P2 runbook and results |
+| `docs/05-p2-bgp-emulator.md` | P2 runbook and results (command-line tools, DUT adapters) |
+| `docs/07-agent-api.md` · `docs/08-controller.md` · `docs/09-web-ui.md` | Agent API, controller, web interface |
+| `docs/10-dut-logs.md` · `docs/11-p6-data-plane.md` · `docs/12-p7-hardening-acceptance.md` | DUT logs (P5), data plane and MRT (P6), acceptance and hardening (P7) |
 | `docs/design/` | Locked UI design v1 |
 | `agent/` | C++20 BGP router emulator `tgen-agent` + unit tests |
+| `controller/`, `ui/` | `tgen-controller` (FastAPI) and the web interface |
 | `tools/tgen_p2.py`, `tools/tgen/` | Cluster benchmark run, planner, analysis |
 | `tests/bgp/` | Local BIRD test and 6-node cluster simulation |
 | `deploy/controller-bootstrap.sh` | Run on CMNODE01: control tools, SSH keys to all nodes, node checks, `--install`, `--test` |
@@ -30,3 +33,14 @@ git clone https://github.com/vuckovic/TrafficGenerator.git ~/TrafficGenerator
 bash ~/TrafficGenerator/deploy/controller-bootstrap.sh            # prepare + check
 bash ~/TrafficGenerator/deploy/controller-bootstrap.sh --install --test
 ```
+
+Update and day-to-day operation (on CMNODE01):
+
+```bash
+cd ~/TrafficGenerator && git pull
+cmake -S agent -B agent/build -DCMAKE_BUILD_TYPE=Release && cmake --build agent/build -j4   # when agent/ changed
+cd deploy/ansible && ansible-playbook services.yml -e ansible_user=$USER -K
+sudo -u tgen tgen-controller set-password       # first install, or a forgotten password
+sudo tgen-controller backup                     # /var/backups/tgen-<time>.tar.gz; restore: docs/12 §7
+```
+

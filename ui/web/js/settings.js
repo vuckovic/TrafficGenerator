@@ -22,12 +22,36 @@ export function initSettings(ctx) {
   $("limSave").addEventListener("click", saveLimits);
   $("limDefaults").addEventListener("click", () => { if (G.defaults) fillLimits(G.defaults); });
   $("pwForm").addEventListener("submit", changePassword);
+  $("stoSave").addEventListener("click", () => saveLimits("stoMsg"));
+  $("stoPrune").addEventListener("click", pruneNow);
+}
+
+const gb = (b) => num((b || 0) / 1e9, 2) + " GB";
+
+async function loadStorage() {
+  try {
+    const u = await get("/api/settings/storage");
+    $("stoUsage").textContent = t("settings.storage.usage", { runs: num(u.runs), pinned: num(u.runs_pinned), rb: gb(u.runs_bytes),
+      mrt: num(u.mrt), mb: gb(u.mrt_bytes), db: gb(u.db_bytes), free: gb(u.disk_free), total: gb(u.disk_total) });
+  } catch (e) { $("stoUsage").textContent = ""; }
+}
+
+async function pruneNow() {
+  const m = $("stoMsg"); m.className = "small";
+  if (!window.confirm(t("settings.prune.confirm"))) return;
+  try { const r = await post("/api/settings/storage/prune"); m.textContent = t("settings.prune.done", { runs: r.runs.length, mrt: r.mrt.length, freed: gb(r.freed) }); m.classList.add("ok"); loadStorage(); }
+  catch (e) { m.textContent = e.status === 409 ? t("settings.restart.busy") : e.message; m.classList.add("bad"); }
 }
 
 export async function loadSettings() {
   try { G.nodes = (await get("/api/cluster")).nodes; } catch (e) { G.nodes = []; }
   try { const l = await get("/api/settings/limits"); G.limits = l.limits; G.defaults = l.defaults; fillLimits(G.limits); } catch (e) { /* login */ }
   renderNodes();
+  loadStorage();
+  try {   // P7c: software versions other than the tested ones
+    const h = await get("/api/health"); const w = h.version_warnings || [];
+    $("verWarn").hidden = !w.length; $("verWarn").textContent = w.length ? t("settings.version_warn", { list: w.join("; ") }) : "";
+  } catch (e) { /* ignore */ }
 }
 
 export function renderNodes(nodes) {
@@ -66,16 +90,18 @@ function fillLimits(l) {
   $("limRouters").value = l.max_routers; $("limPrefixes").value = l.max_prefixes_total; $("limDuration").value = l.max_duration_s;
   $("limRate").value = l.max_rate_mbps; $("limAllow").value = (l.subnet_allow || []).join(", ");
   $("limMrtEx").value = (l.mrt_exclude || []).join(", "); $("limMrtHw").checked = !!l.mrt_on_hardware;
-  $("limMsg").textContent = "";
+  $("keepRuns").value = l.keep_runs ?? 0; $("keepGb").value = l.keep_runs_gb ?? 10; $("keepMrt").value = l.keep_mrt ?? 5;
+  $("limMsg").textContent = ""; $("stoMsg").textContent = "";
 }
 
-async function saveLimits() {
+async function saveLimits(msgId = "limMsg") {
   const n = (id) => Number($(id).value.replace(/\s/g, ""));
   const body = { max_routers: n("limRouters"), max_prefixes_total: n("limPrefixes"), max_duration_s: n("limDuration"), max_rate_mbps: n("limRate"),
     subnet_allow: $("limAllow").value.split(",").map((x) => x.trim()).filter(Boolean),
-    mrt_exclude: $("limMrtEx").value.split(",").map((x) => x.trim()).filter(Boolean), mrt_on_hardware: $("limMrtHw").checked };
-  const m = $("limMsg"); m.className = "small";
-  try { const r = await api("PUT", "/api/settings/limits", body); G.limits = r.limits; fillLimits(r.limits); m.textContent = t("settings.saved"); m.classList.add("ok"); }
+    mrt_exclude: $("limMrtEx").value.split(",").map((x) => x.trim()).filter(Boolean), mrt_on_hardware: $("limMrtHw").checked,
+    keep_runs: n("keepRuns"), keep_runs_gb: Number($("keepGb").value.replace(",", ".")), keep_mrt: n("keepMrt") };
+  const m = $(typeof msgId === "string" ? msgId : "limMsg"); m.className = "small";
+  try { const r = await api("PUT", "/api/settings/limits", body); G.limits = r.limits; fillLimits(r.limits); loadStorage(); m.textContent = t("settings.saved"); m.classList.add("ok"); }
   catch (e) { m.textContent = e.status === 409 ? t("settings.restart.busy") : e.message; m.classList.add("bad"); }
 }
 

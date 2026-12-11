@@ -49,6 +49,8 @@ def test_parse_time_formats():
     t, _ = dutlog.parse_time("000123: Nov 12 2026 20:01:02 CET: %BGP-5-ADJCHANGE: x", y, DAY)
     assert t == T0 + 62
     t, _ = dutlog.parse_time("2026-11-12T20:01:02+0100 host bird[11]: x", y, DAY)
+    assert t == T0 + 62 - 3600          # P7c: the zone suffix gives UTC
+    t, _ = dutlog.parse_time("2026-11-12T20:01:02Z host bird[11]: x", y, DAY)
     assert t == T0 + 62
     t, _ = dutlog.parse_time("2026/11/12 20:01:02.5 BGP: x", y, DAY)
     assert t == T0 + 62.5
@@ -215,3 +217,15 @@ def test_wrapped_buffer_flagged(tmp_path):
     assert s["counts"]["down"] == 12 and s["offset_pairs"] == 12 and not s["unexpected_downs"]
     assert s["log_starts_s"] and s["log_starts_s"] > 280
     assert "log begins" in dutlog.gate_line(s)[2]
+
+
+def test_bird_without_up_lines(tmp_path):
+    """Acceptance run 2026-12-11: BIRD without `debug { states }` logged only the teardown
+    notifications; that is not a cut log."""
+    meta, results, phases, ticks = run(downs=[(i, 285, "down_planned") for i in range(12)])
+    lines = [f"{hms(T0 + 285.1).strftime('%Y-%m-%dT%H:%M:%S')}Z host bird[1]: tgen_R{i + 1:02d}: Received: Administrative shutdown"
+             for i in range(12)]
+    (tmp_path / "dut-bgp.log").write_text("\n".join(lines) + "\n")
+    s = dutlog.evaluate(tmp_path, meta, results, phases, ticks, adapter="bird-ssh")
+    assert s["no_up_lines"] and s["log_starts_s"] is None
+    assert "no session-up lines" in dutlog.gate_line(s)[2]

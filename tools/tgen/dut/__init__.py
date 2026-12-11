@@ -21,7 +21,13 @@ ADAPTERS: dict[str, tuple[type[Dut], str]] = {
 
 def make(kind: str, host: str, user: str | None = None, **kw) -> Dut:
     cls, default_user = ADAPTERS[kind]
-    return cls(host, user or default_user, **kw)
+    dut = cls(host, user or default_user, **kw)
+    dut.user_is_default = not user
+    return dut
 
 
-__all__ = ["ADAPTERS", "TAG", "Dut", "DutError", "make", "Bird", "Cisco", "Frr", "Quagga", "MikroTik"]
+def default_user(kind: str | None) -> str | None:
+    return ADAPTERS[kind][1] if kind in ADAPTERS else None
+
+
+__all__ = ["ADAPTERS", "TAG", "default_user", "Dut", "DutError", "make", "Bird", "Cisco", "Frr", "Quagga", "MikroTik"]

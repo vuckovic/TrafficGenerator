@@ -58,7 +58,11 @@ def parse_time(line: str, year: int, day: datetime) -> tuple[float | None, str]:
                               int(g["s"]), tzinfo=timezone.utc)
             elif kind == "iso":
                 dt = datetime(int(g["y"]), int(g["mo"]), int(g["d"]), int(g["h"]), int(g["m"]), int(g["s"]), tzinfo=timezone.utc)
-                # a zone suffix (journalctl short-iso) is ignored: the alignment finds the offset anyway
+                off = g.get("off")
+                if off and off != "Z":   # P7c: a zone suffix (journalctl short-iso, CET +01:00) gives true UTC
+                    sign = -1 if off[0] == "-" else 1
+                    hh, mm = int(off[1:3]), int(off[-2:])
+                    dt -= sign * timedelta(hours=hh, minutes=mm)
             else:
                 dt = day.replace(hour=int(g["h"]), minute=int(g["m"]), second=int(g["s"]), microsecond=0)
         except (ValueError, KeyError):
@@ -363,11 +367,17 @@ def evaluate(rdir: Path, meta: dict, results: list[dict], phases: list[dict], ti
         od = len(ours_down.get(r, []))
         agree.append([r, ou, du, od, dd])
     matched = sum(1 for a in agree if a[1] == a[2])
+    # P7c: a log with no session-up line at all while our sessions came up does not say the log
+    # was cut: the device did not log them (BIRD without `debug { states }`)
+    # (a Cisco or RouterOS log without up lines is a wrapped buffer: those always log them)
+    plat = next((u["platform"] for u in used if u["platform"]), None)
+    no_up = plat == "bird" and bool(agree) and sum(a[1] for a in agree) > 0 and not any(a[2] for a in agree)
     summary = {"files": used, "platform": next((u["platform"] for u in used if u["platform"]), None),
                "offset_s": round(offset, 3), "offset_source": source, "offset_pairs": pairs,
                "events": len(out_ev), "unclassified": len(out_un), "counts": counts, "by_phase": by_phase,
                "unexpected_downs": unexpected[:100], "first_error": first_err,
-               "log_starts_s": log_starts if log_starts is not None and log_starts > 5 else None,
+               "log_starts_s": log_starts if log_starts is not None and log_starts > 5 and not no_up else None,
+               "no_up_lines": no_up,
                "agreement": {"routers": len(agree), "up_counts_match": matched, "rows": agree[:200]}}
     doc = summary | {"events_list": out_ev[:5000], "unclassified_list": out_un,
                      "settings": {"platform": want, "offset": mode}}
@@ -388,4 +398,6 @@ def gate_line(s: dict) -> tuple[str, None, str]:
     return ("DUT log", None, f"{s['events']} events, {u} unexpected session down{'s' if u != 1 else ''}"
             + (f", first {fe['event'].replace('_', ' ')} at {fe['t_s']:.0f} s" if fe else "") + f"; {off}"
             + (f"; the log begins {s['log_starts_s']:.0f} s after the start (device log buffer too small?)"
-               if s.get("log_starts_s") else ""))
+               if s.get("log_starts_s") else "")
+            + ("; BIRD logged no session-up lines, so up counts cannot be compared (needs `debug { states }` "
+               "in the protocol, which tgen adds, and `log syslog all` in bird.conf)" if s.get("no_up_lines") else ""))

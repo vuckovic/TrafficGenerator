@@ -32,21 +32,23 @@ def check_password(pw: str, stored: str) -> bool:
         return False
 
 
-def make_token(secret: bytes, hours: float) -> str:
-    body = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + hours * 3600}).encode()).decode()
+def make_token(secret: bytes, hours: float, epoch: int = 0) -> str:
+    """epoch (P7c): bumped on every password change, which ends all other sessions."""
+    body = base64.urlsafe_b64encode(json.dumps({"exp": time.time() + hours * 3600, "e": epoch}).encode()).decode()
     sig = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{sig}"
 
 
-def valid_token(secret: bytes, token: str | None) -> bool:
+def valid_token(secret: bytes, token: str | None, epoch: int = 0) -> bool:
     if not token or "." not in token:
         return False
     body, sig = token.rsplit(".", 1)
     if not hmac.compare_digest(hmac.new(secret, body.encode(), hashlib.sha256).hexdigest(), sig):
         return False
     try:
-        return json.loads(base64.urlsafe_b64decode(body))["exp"] > time.time()
-    except (ValueError, KeyError):
+        d = json.loads(base64.urlsafe_b64decode(body))
+        return d["exp"] > time.time() and int(d.get("e", 0)) == epoch
+    except (ValueError, KeyError, TypeError):
         return False
 
 
@@ -59,8 +61,13 @@ class Lockout:
         self.blocked: dict[str, float] = {}
 
     def is_blocked(self, addr: str) -> float:
+        now = time.time()
+        if len(self.blocked) > 1000:          # P7c: forget expired blocks (memory bound)
+            self.blocked = {a: u for a, u in self.blocked.items() if u > now}
+        if len(self.fails) > 10000:
+            self.fails = defaultdict(deque, {a: q for a, q in self.fails.items() if q and q[-1] > now - self.window})
         until = self.blocked.get(addr, 0)
-        return max(0.0, until - time.time())
+        return max(0.0, until - now)
 
     def failure(self, addr: str) -> None:
         now = time.time()

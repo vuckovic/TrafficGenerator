@@ -12,6 +12,7 @@ DEFAULT_ROLE = {"mikrotik": "router"}
 def resolve(d, inv: dict | None = None) -> dict:
     """d: scenario.Dut. Returns the facts (no secrets)."""
     from tgen import inventory
+    from tgen.dut import default_user
 
     inv = inventory.load() if inv is None else inv
     prof = inv.get(d.profile) if d.profile else None
@@ -30,7 +31,8 @@ def resolve(d, inv: dict | None = None) -> dict:
     return {
         "profile": d.profile, "label": p.get("label") or adapter or "external", "adapter": adapter, "ip": ip,
         "ssh_host": d.ssh_host or p.get("ssh_host") or ip, "ssh_port": pick("ssh_port", "ssh_port", 22),
-        "user": d.user or p.get("user"), "asn": pick("asn", "asn", 64500),
+        "user": d.user or p.get("user"), "user_default": default_user(adapter) if not (d.user or p.get("user")) else None,
+        "asn": pick("asn", "asn", 64500),
         "role": d.role or p.get("role") or DEFAULT_ROLE.get(adapter or "", "route_server"),
         "mrai": pick("mrai", "mrai_s"), "device_mrai_s": p.get("device_mrai_s"),
         "link_mbps": pick("link_mbps", "link_mbps", 1000), "max_routes": pick("max_routes", "max_routes"),

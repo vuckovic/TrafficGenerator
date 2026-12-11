@@ -41,9 +41,39 @@ def lab_exclude(cfg, extra: list[str] | None = None) -> list[str]:
     return sorted(set(out), key=lambda s: (ipaddress.ip_network(s).version, ipaddress.ip_network(s)))
 
 
+def check_url(url: str, allow_private: bool = False) -> None:
+    """P7c (SSRF): the controller fetches only from public addresses, so a URL cannot reach the
+    agents, the DUTs or the controller itself. controller.toml mrt_fetch_private = true lifts it
+    (a local mirror)."""
+    import socket
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise MrtStoreError("give an http(s) URL of an MRT RIB file")
+    if allow_private:
+        return
+    try:
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise MrtStoreError(f"cannot resolve {u.hostname}: {e}") from None
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global:
+            raise MrtStoreError(f"{u.hostname} is {ip}, not a public address; downloads go only to public servers")
+
+
+def _opener(allow_private: bool):
+    class Redirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            check_url(newurl, allow_private)        # every redirect target too
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+    return urllib.request.build_opener(Redirect)
+
+
 class MrtStore:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.allow_private = bool((getattr(cfg, "raw", None) or {}).get("mrt_fetch_private", False))
         self.root = Path(cfg.data_dir) / "mrt"
         self.root.mkdir(parents=True, exist_ok=True)
         self.tasks: dict[str, asyncio.Task] = {}
@@ -129,6 +159,7 @@ class MrtStore:
         """Download on the controller (RIPE RIS / RouteViews URL), then scan."""
         if not re.match(r"^https?://[^\s/]+/\S+$", url or ""):
             raise MrtStoreError("give an http(s) URL of an MRT RIB file")
+        await asyncio.to_thread(check_url, url, self.allow_private)   # P7c: no requests into the lab
         name = _safe(url.rstrip("/").rsplit("/", 1)[-1])
         mid, d, meta = self._new(name, url)
         meta["state"] = "downloading"
@@ -139,7 +170,7 @@ class MrtStore:
     async def _download_then_scan(self, mid: str, d: Path, meta: dict, url: str) -> None:
         def get():
             req = urllib.request.Request(url, headers={"User-Agent": "tgen-controller"})
-            with urllib.request.urlopen(req, timeout=60) as r, open(d / "dump", "wb") as f:
+            with _opener(self.allow_private).open(req, timeout=60) as r, open(d / "dump", "wb") as f:
                 total = int(r.headers.get("Content-Length") or 0)
                 size, last = 0, 0.0
                 while True:

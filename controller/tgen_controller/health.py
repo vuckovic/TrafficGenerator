@@ -29,6 +29,7 @@ class Health:
         self.cpu_pct = 0.0
         self.mem_reserve_mb = mem_reserve_mb
         self.run_max = self._zero()
+        self.run_t0 = time.monotonic()
         self._cpu_prev = (time.monotonic(), time.process_time())
 
     @staticmethod
@@ -37,6 +38,7 @@ class Health:
 
     def reset_run(self) -> None:
         self.run_max = self._zero()
+        self.run_t0 = time.monotonic()
 
     def request(self, ms: float) -> None:
         now = time.monotonic()
@@ -53,7 +55,11 @@ class Health:
         self._max("ws_delay_ms", delay_ms)
 
     def _max(self, k: str, v: float) -> None:
-        self.run_max[k] = max(self.run_max[k], round(v, 1))
+        v = round(v, 1)
+        if v > self.run_max[k]:
+            self.run_max[k] = v
+            # P7c: when the peak happened (s after the run started), so a report can name the phase
+            self.run_max[k + "_at_s"] = round(time.monotonic() - self.run_t0, 1)
 
     async def loop_monitor(self) -> None:
         """100 ms timer drift = event-loop lag; also samples controller CPU once a second."""

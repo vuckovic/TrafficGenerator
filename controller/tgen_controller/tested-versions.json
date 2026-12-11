@@ -1,0 +1,5 @@
+{
+ "note": "Versions on CMNODE01 the acceptance run passed with (P7c). Fill from `tgen-controller versions` on the cluster; empty = no check.",
+ "recorded": null,
+ "packages": {}
+}

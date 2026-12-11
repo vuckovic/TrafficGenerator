@@ -108,7 +108,7 @@ tools/tgen_dut.py --dut cisco --dut-ip 10.100.0.1 test|push|status|remove
 
 Commands: `tests/bgp/sim/run_sim.sh --dut mikrotik …` and `tests/bgp/sim/run_dut.sh bird-ssh|frr|cisco …`.
 
-Not yet verified on real hardware: any Cisco device (ASR‑920, 1841). The Cisco tests run against a mock; real IOS prompts and timing are handled by Netmiko.
+Real hardware since then: ASR‑920 and 1841 runs on 2026‑10‑23/24 and 2026‑11‑03/17, MikroTik CRS106 throughout, BIRD on CMNODE06 for the gates (P3, P5, P6, P7a acceptance 2026‑12‑11). The comparison of all three hardware DUTs is P7b (doc 12).
 
 ## Rate series: finding the knee (`tools/tgen_series.py`)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -23,6 +24,10 @@ from .scenario import PRESETS, Dut, MrtSource, Scenario
 from .scheme import STEPS, SchemeError, SchemeRunner
 from .settings import Settings, load
 from .store import Store, now_ms
+
+log = logging.getLogger("tgen.controller")
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
 
 class Login(BaseModel):
@@ -63,6 +68,14 @@ class Limits(BaseModel):
     # prefixes (real public addresses) may go to a hardware DUT, which installs them in its FIB
     mrt_exclude: list[str] = Field(default_factory=list, max_length=200)
     mrt_on_hardware: bool = False
+    # P7c retention: 0 = no limit
+    keep_runs: int = Field(0, ge=0, le=100000)
+    keep_runs_gb: float = Field(10.0, ge=0, le=10000)
+    keep_mrt: int = Field(5, ge=0, le=1000)
+
+
+class PinBody(BaseModel):
+    pinned: bool
 
 
 class MrtFetch(BaseModel):
@@ -127,6 +140,11 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         for rid in store.fail_unfinished():   # §4.3: a restart during a run fails it
             store.event(rid, "run", "error", "controller restarted during the run")
         store.fail_unfinished_schemes()
+        await engine.prune()                  # P7c retention
+        from .versions import check
+        app.state.version_warnings = await asyncio.to_thread(check)
+        for w in app.state.version_warnings:  # P7c: not the versions the acceptance run passed with
+            log.warning("version check: %s", w)
         mon = asyncio.create_task(health.loop_monitor())
         yield
         mon.cancel()
@@ -152,11 +170,22 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         if not request.url.path.startswith("/api/") and "cache-control" not in resp.headers:
             # page, scripts, labels: always revalidate (ETag), so an update never mixes old and new modules
             resp.headers["Cache-Control"] = "no-cache"
+        # P7c security headers (Caddy adds HSTS); scripts only from this site, no framing
+        resp.headers.setdefault("Content-Security-Policy", CSP)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
         return resp
 
+    sess = {"epoch": int(store.setting("session_epoch", 0) or 0)}   # P7c: a password change ends all sessions
+
     def need_session(request: Request) -> None:
-        if not auth.valid_token(cfg.secret, request.cookies.get(auth.COOKIE)):
+        if not auth.valid_token(cfg.secret, request.cookies.get(auth.COOKIE), sess["epoch"]):
             raise HTTPException(401, "login required")
+
+    def set_session(response: Response) -> None:
+        response.set_cookie(auth.COOKIE, auth.make_token(cfg.secret, cfg.session_hours, sess["epoch"]), httponly=True,
+                            samesite="strict", secure=cfg.secure_cookie, max_age=int(cfg.session_hours * 3600))
 
     S = [Depends(need_session)]
 
@@ -173,8 +202,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             lockout.failure(addr)
             raise HTTPException(401, "wrong password")
         lockout.success(addr)
-        response.set_cookie(auth.COOKIE, auth.make_token(cfg.secret, cfg.session_hours), httponly=True,
-                            samesite="strict", secure=cfg.secure_cookie, max_age=int(cfg.session_hours * 3600))
+        set_session(response)
         return {"ok": True}
 
     @app.post("/api/logout")
@@ -187,12 +215,21 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         return {"user": "admin"}
 
     @app.post("/api/password", dependencies=S)
-    async def change_password(body: PasswordChange):
-        """S6: the new hash goes to the database (the controller cannot write /etc); set-password resets it."""
+    async def change_password(body: PasswordChange, request: Request, response: Response):
+        """S6: the new hash goes to the database (the controller cannot write /etc); set-password resets it.
+        P7c: wrong current passwords count toward the lock-out, and every other session ends."""
+        addr = request.client.host if request.client else "?"
+        wait = lockout.is_blocked(addr)
+        if wait:
+            raise HTTPException(429, f"too many failed attempts, try again in {int(wait // 60) + 1} min")
         ph = store.setting("password_hash") or cfg.password_hash
         if not (ph and await asyncio.to_thread(auth.check_password, body.current, ph)):
+            lockout.failure(addr)
             raise HTTPException(403, "current password is wrong")
         store.set_setting("password_hash", await asyncio.to_thread(auth.hash_password, body.new))
+        sess["epoch"] += 1
+        store.set_setting("session_epoch", sess["epoch"])
+        set_session(response)                 # this browser stays logged in
         return {"ok": True}
 
     # ---------------------------------------------------------- settings (S1, S3)
@@ -213,6 +250,18 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         store.set_setting("limits", body.model_dump() | {"subnet_allow": nets, "mrt_exclude": mex})
         return {"limits": engine.limits()}
 
+    # ---------------------------------------------------------- storage (P7c retention)
+    @app.get("/api/settings/storage", dependencies=S)
+    async def get_storage():
+        from .retention import usage
+        return await asyncio.to_thread(usage, store, engine.mrt, cfg.data_dir)
+
+    @app.post("/api/settings/storage/prune", dependencies=S)
+    async def prune_now():
+        if engine.task and not engine.task.done():
+            raise HTTPException(409, "a run is active")
+        return await engine.prune()
+
     @app.post("/api/nodes/{name}/restart", dependencies=S)
     async def restart_agent(name: str):
         if engine.task and not engine.task.done() or schemes.active():
@@ -232,6 +281,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         c = engine.ctx
         return {"version": __version__, "uptime_s": round(time.time() - started), "health": health.snapshot(),
                 "violations": health.violations(), "run_max": health.run_max,
+                "version_warnings": getattr(app.state, "version_warnings", []),
                 "run": {"id": c.id, "state": c.state} if c else None,
                 "scheme": {"id": schemes.doc["id"], "state": schemes.doc["state"]} if schemes.doc else None}
 
@@ -472,9 +522,15 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(name).name)[:80]
         if not safe or safe.startswith(".") or not re.search(r"\.(txt|log|gz)$", safe, re.I):
             raise HTTPException(422, "file must be .txt, .log or .gz")
-        body = await request.body()
-        if len(body) > 50 * 1024 * 1024:
+        cap = 50 * 1024 * 1024               # P7c: checked while reading, not after the whole body is in memory
+        if int(request.headers.get("content-length") or 0) > cap:
             raise HTTPException(413, "file larger than 50 MB")
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf += chunk
+            if len(buf) > cap:
+                raise HTTPException(413, "file larger than 50 MB")
+        body = bytes(buf)
         (d / "dutlogs").mkdir(exist_ok=True)
         (d / "dutlogs" / safe).write_bytes(body)
         store.event(rid, "dut", "info", f"DUT log uploaded: {safe} ({len(body)} bytes)")
@@ -535,6 +591,13 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         return Response(out.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{rid}-report.csv"'})
 
+    @app.put("/api/runs/{rid}/pin", dependencies=S)
+    async def pin_run(rid: str, body: PinBody):
+        if not store.run(rid):
+            raise HTTPException(404, "no such run")
+        store.pin(rid, body.pinned)
+        return {"id": rid, "pinned": body.pinned}
+
     @app.put("/api/runs/{rid}/notes", dependencies=S)
     async def put_notes(rid: str, body: Notes):
         _get(rid)
@@ -572,8 +635,12 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     # ---------------------------------------------------------- live
     @app.websocket("/ws/live")
     async def live(ws: WebSocket):
-        if not auth.valid_token(cfg.secret, ws.cookies.get(auth.COOKIE)):
+        if not auth.valid_token(cfg.secret, ws.cookies.get(auth.COOKIE), sess["epoch"]):
             await ws.close(code=4401)
+            return
+        origin = ws.headers.get("origin")       # P7c: no cross-site WebSocket (CSWSH)
+        if origin and origin.split("://", 1)[-1] != ws.headers.get("host"):
+            await ws.close(code=4403)
             return
         await ws.accept()
         with contextlib.suppress(WebSocketDisconnect, RuntimeError):
