@@ -213,3 +213,12 @@ The user tried a restyle modelled on a reference dashboard ("SELLO") on the bran
 - **Traffic type** (TCP/IP or BGP stateless) above the packet settings. BGP stateless shows the message mix (T16: announce / withdraw / KEEPALIVE / OPEN / NOTIFICATION %) and prefixes per UPDATE, and hides packet size, protocol mix, TCP flags and payload, which it does not use.
 - Presets "BGP stateless smoke" (190 Mbit/s, 60 s, 10 prefixes per UPDATE) and "AC2 BGP stateless" (992 Mbit/s, 11 min, 100 prefixes per UPDATE: frames of about 470 B, so a packet rate close to IMIX's).
 - The report title names the type. Labels `traffic.mode*`, `traffic.bgp_*`, `traffic.preset.bgp_smoke`, `traffic.preset.ac2_bgp`.
+
+## 18. MRT import in the routers section, P6f (2026‑12‑11)
+
+- **Import MRT…** next to "Emulated routers" opens a dialog: earlier imports in a list (with Delete), **Upload file…** (any RIB dump: plain, .gz or .bz2; the upload shows its progress) or a URL that the controller downloads itself (e.g. `https://data.ris.ripe.net/rrc00/latest-bview.gz`). The scan runs on the controller and shows its progress.
+- When ready: the dump's format, collector, view, time and counts, then the peers by IPv4 prefix count with "full table" marks. **Peers (routers)** with **Pick the largest** checks the N biggest; any peer can be ticked by hand. **Max prefixes in total** (empty = the safety limit) and **per router** (≤ 200 000).
+- **Preview** fills R01… and the prefixes each router gets, and a line with what was left out: duplicates, lab subnets or reserved ranges, shorter than /8, over the caps. **Use these routes** closes the dialog.
+- The routers card then shows "Prefixes from MRT: name, N peers · X prefixes" with **Use generated prefixes**; Routers (total) and Prefixes per router are locked to the import (N and the mean). Re‑run restores the import. The routers table shows each router's source peer next to its prefix count.
+- **Settings › Safety limits:** "Never import these networks from MRT" and "Allow MRT routes on hardware DUTs" (off by default).
+- Labels `mrt.*`, `settings.mrt_*`.

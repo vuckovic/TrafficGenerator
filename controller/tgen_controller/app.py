@@ -59,6 +59,10 @@ class Limits(BaseModel):
     max_duration_s: float = Field(ge=60, le=86400)
     max_rate_mbps: float = Field(gt=0, le=1000)
     subnet_allow: list[str] = Field(default_factory=list, max_length=50)
+    # P6f: networks MRT prefixes must not overlap (on top of the lab subnets), and whether MRT
+    # prefixes (real public addresses) may go to a hardware DUT, which installs them in its FIB
+    mrt_exclude: list[str] = Field(default_factory=list, max_length=200)
+    mrt_on_hardware: bool = False
 
 
 class DutAction(BaseModel):
@@ -191,11 +195,12 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         import ipaddress
         try:
             nets = [str(ipaddress.ip_network(n.strip(), strict=False)) for n in body.subnet_allow if n.strip()]
+            mex = [str(ipaddress.ip_network(n.strip(), strict=False)) for n in body.mrt_exclude if n.strip()]
         except ValueError as e:
             raise HTTPException(422, f"subnet: {e}")
         if engine.task and not engine.task.done():
             raise HTTPException(409, "a run is active")
-        store.set_setting("limits", body.model_dump() | {"subnet_allow": nets})
+        store.set_setting("limits", body.model_dump() | {"subnet_allow": nets, "mrt_exclude": mex})
         return {"limits": engine.limits()}
 
     @app.post("/api/nodes/{name}/restart", dependencies=S)
@@ -320,6 +325,71 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     @app.get("/api/i18n")
     async def i18n():
         return _i18n()
+
+    # ---------------------------------------------------------- MRT import (P6f, D4)
+    from .mrtstore import MrtStoreError
+    from .scenario import MrtSource
+
+    @app.get("/api/mrt", dependencies=S)
+    async def mrt_list():
+        return {"imports": engine.mrt.list()}
+
+    @app.post("/api/mrt", status_code=202, dependencies=S)
+    async def mrt_upload(request: Request, name: str = "dump"):
+        """Raw body (the dump as it is, plain, .gz or .bz2), streamed to disk; the scan runs in the background."""
+        try:
+            return await engine.mrt.upload(name, request.stream())
+        except MrtStoreError as e:
+            raise HTTPException(413 if "larger" in str(e) else 422, str(e))
+
+    class MrtFetch(BaseModel):
+        url: str = Field(max_length=500)
+
+    @app.post("/api/mrt/fetch", status_code=202, dependencies=S)
+    async def mrt_fetch(body: MrtFetch):
+        try:
+            return await engine.mrt.fetch(body.url.strip())
+        except MrtStoreError as e:
+            raise HTTPException(422, str(e))
+
+    def _mrt_get(mid: str) -> dict:
+        try:
+            return engine.mrt.get(mid)
+        except KeyError:
+            raise HTTPException(404, "no such MRT import")
+        except MrtStoreError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/mrt/{mid}", dependencies=S)
+    async def mrt_get(mid: str):
+        m = _mrt_get(mid)
+        if m.get("info"):   # the full-table share helps pick peers
+            n4 = max(1, m["info"]["v4_prefixes"])
+            for p in m["info"]["peers"]:
+                p["full"] = p["v4"] >= 0.8 * n4
+        return m
+
+    @app.delete("/api/mrt/{mid}", dependencies=S)
+    async def mrt_delete(mid: str):
+        _mrt_get(mid)
+        engine.mrt.delete(mid)
+        return {"ok": True}
+
+    class MrtPreview(MrtSource):
+        seed: int = 1
+
+    @app.post("/api/mrt/{mid}/preview", dependencies=S)
+    async def mrt_preview(mid: str, body: dict):
+        """Counts per router after duplicates, lab overlaps and caps; the run reuses this selection."""
+        _mrt_get(mid)
+        try:
+            m = MrtPreview.model_validate(body | {"id": mid})
+        except ValidationError as e:
+            raise HTTPException(422, str(e)[:1000])
+        try:
+            return await engine.mrt_select(m, m.seed, with_prefixes=False)
+        except LimitError as e:
+            raise HTTPException(422, str(e))
 
     # ---------------------------------------------------------- runs
     @app.post("/api/runs", status_code=202, dependencies=S)

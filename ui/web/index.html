@@ -140,7 +140,8 @@
 </div>
 
 <div class="card">
-<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2 class="h2" data-t="routers.title">Emulated routers</h2></div>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2 class="h2" data-t="routers.title">Emulated routers</h2><button class="btn btn-sm" type="button" id="mrtBtn" data-t="mrt.button">Import MRT…</button></div>
+<div id="mrtLine" class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" hidden></div>
 <div class="grid4">
 <div class="field"><label class="lbl" for="rTotal" data-t="ui.routers.total">Routers (total)</label><input id="rTotal" class="inp mono" inputmode="numeric" value="60"></div>
 <div class="field"><label class="lbl" for="rPrefixes" data-t="ui.routers.prefixes">Prefixes per router</label><input id="rPrefixes" class="inp mono" inputmode="numeric" value="10000"></div>
@@ -498,6 +499,8 @@
 <div class="field"><label class="lbl" for="limRate" data-t="settings.max_rate"></label><input class="inp mono" id="limRate" inputmode="numeric"></div>
 </div>
 <div class="field"><label class="lbl" for="limAllow" data-t="settings.allow_list"></label><input class="inp mono" id="limAllow" placeholder="10.100.0.0/24"><span class="small" data-t="settings.allow_list.hint"></span></div>
+<div class="field"><label class="lbl" for="limMrtEx" data-t="settings.mrt_exclude"></label><input class="inp mono" id="limMrtEx" placeholder="185.1.70.0/24"><span class="small" data-t="settings.mrt_exclude.hint"></span></div>
+<label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:500"><input id="limMrtHw" type="checkbox" style="accent-color:#4F3FA8;width:18px;height:18px;margin:0"><span data-t="settings.mrt_hw"></span> <span class="tip" data-t-title="settings.mrt_hw.tip">i</span></label>
 <p class="small" id="limMsg" role="status" style="margin:0"></p>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" type="button" id="limSave" data-t="settings.save"></button><button class="btn" type="button" id="limDefaults" data-t="settings.defaults"></button></div>
 </section>
@@ -516,6 +519,34 @@
 </div>
 <aside class="rail" data-t-aria="settings.nodes"><span class="rail-h" data-t="ui.node">Node</span><div id="rail" class="rail-nodes"></div><span class="rail-sp"></span><a class="rail-plus" href="#benchmark" data-t-title="nav.benchmark" data-t-aria="nav.benchmark"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3 V15 M3 9 H15" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></a></aside>
 </div>
+
+<dialog id="mrtDialog" aria-labelledby="mrtDh" style="max-width:820px"><form method="dialog" style="display:flex;flex-direction:column;gap:12px">
+<h2 class="h2" id="mrtDh" data-t="mrt.title"></h2>
+<p class="small" style="margin:0" data-t="mrt.hint"></p>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+<div class="field" style="flex:1 1 220px"><label class="lbl" for="mrtPick" data-t="mrt.imports"></label><select class="inp" id="mrtPick"></select></div>
+<button class="btn btn-sm" type="button" id="mrtDel" data-t="mrt.delete"></button>
+<label class="btn btn-sm" style="display:inline-flex;align-items:center;cursor:pointer"><span data-t="mrt.upload"></span><input type="file" id="mrtFile" style="position:absolute;left:-9999px"></label>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+<div class="field" style="flex:1 1 320px"><label class="lbl" for="mrtUrl" data-t="mrt.url"></label><input class="inp mono" id="mrtUrl" placeholder="https://data.ris.ripe.net/rrc00/latest-bview.gz"></div>
+<button class="btn btn-sm" type="button" id="mrtFetch" data-t="mrt.fetch"></button>
+</div>
+<p class="small" id="mrtState" role="status" style="margin:0"></p>
+<div id="mrtReady" style="display:flex;flex-direction:column;gap:10px" hidden>
+<p class="small mono" id="mrtInfo" style="margin:0"></p>
+<div class="grid4">
+<div class="field"><label class="lbl" for="mrtN" data-t="mrt.n"></label><input class="inp mono" id="mrtN" inputmode="numeric" value="12"></div>
+<div class="field"><label class="lbl" for="mrtMax" data-t="mrt.max_total"></label><input class="inp mono" id="mrtMax" inputmode="numeric" placeholder="—"></div>
+<div class="field"><label class="lbl" for="mrtPer" data-t="mrt.max_per_router"></label><input class="inp mono" id="mrtPer" inputmode="numeric" value="200000"></div>
+<div class="field" style="justify-content:flex-end"><button class="btn btn-sm" type="button" id="mrtTop" data-t="mrt.top"></button></div>
+</div>
+<div class="tbl-box" style="max-height:34vh;overflow:auto"><table><thead><tr><th class="th"></th><th class="th" data-t="mrt.col.peer"></th><th class="th" data-t="routers.col.asn"></th><th class="th" data-t="mrt.col.v4"></th><th class="th" data-t="mrt.col.router"></th><th class="th" data-t="mrt.col.imported"></th></tr></thead><tbody id="mrtPeers"></tbody></table></div>
+<p class="small" id="mrtSum" style="margin:0"></p>
+</div>
+<p class="small bad" id="mrtErr" role="alert" hidden style="margin:0"></p>
+<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" value="cancel" data-t="common.cancel"></button><button class="btn" type="button" id="mrtPreview" data-t="mrt.preview"></button><button class="btn btn-primary" type="button" id="mrtUse" data-t="mrt.use"></button></div>
+</form></dialog>
 
 <dialog id="pwDialog">
 <form method="dialog" style="display:flex;flex-direction:column;gap:12px">

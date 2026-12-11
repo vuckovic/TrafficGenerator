@@ -203,3 +203,23 @@ AC2 and AC3 are met. Softnet work spread evenly over cpu1–3 on the sink; the b
 **On the cluster (P6e "done when"):**
 - Traffic tab, preset "AC2 BGP stateless", 5 senders → CMNODE06.
 - While it runs, on CMNODE06: `sudo tcpdump -i eth0 -c 1000 -w /tmp/bgp.pcap tcp port 179`, then `tshark -r /tmp/bgp.pcap -Y _ws.malformed | wc -l`. It should print 0.
+
+## 11. P6f — MRT import (controller, 2026‑12‑11)
+
+**How it works:** `tools/tgen/mrt.py` reads RFC 6396 dumps in pure Python: TABLE_DUMP_V2 (including the ADD‑PATH subtypes of RFC 8050) and the older TABLE_DUMP, plain, gzip or bzip2 (by magic bytes). A **scan** reads the dump once and writes an index next to it: each IPv4 prefix with a bitmap of the peers that hold it, plus the peer table with IPv4 and IPv6 counts. A **selection** reads the index for N chosen peers:
+- drops prefixes shorter than /8, the non‑unicast ranges (0/8, 127/8, 169.254/16, 224/4, 240/4: routers ignore them as bogus, so they would count as missing), and anything that overlaps the lab: 10.100.0.0/16, the /24 of every node's management and traffic address, reserved addresses, and the user's `mrt_exclude`;
+- removes duplicates: a prefix that several chosen peers hold goes to the one with the fewest so far, so full tables split evenly;
+- caps the total at `max_total` or the safety limit (a seeded uniform sample, not the first prefixes of the sorted dump) and each router at `max_per_router`.
+
+Prefixes only (Q3): the routers keep their generated ASN, AS paths and addresses. The planner takes the lists instead of generated prefixes; the run records the selection (`meta.json` → `mrt`, `routers.json` → `source` per router, an event with what was left out) and the mean per router as `routers.prefixes`.
+
+**Safety:** MRT prefixes are real public addresses. A data‑plane block is refused with them, and a DUT that is not BIRD, FRR or Quagga needs "Allow MRT routes on hardware DUTs" in the safety limits, because a hardware router installs them in its FIB and its own traffic to those addresses would go to the emulated routers during the run.
+
+**Speed (x86 container):** a synthetic dump of 1 M prefixes with about 31 peers each (similar to a RIPE RIS collector with 30 full tables): scan 10 s, selection of 12 peers 3 s. A CM5 is about 3–4 times slower; the scan runs in the background, and the run reuses the preview's cached selection.
+
+**Tested here:**
+- **Parser:** unit tests with dumps built in the test (plain, gz, bz2, ADD‑PATH, TABLE_DUMP, a file that is not MRT); the same dump read by the independent `mrtparse` library gives the same peers and counts.
+- **Controller e2e (`tests/controller/test_e2e.py`, BIRD route server on loopback):** upload of a 14‑peer dump (3,003 IPv4 prefixes, 1 IPv6), scan, preview of the 12 largest peers (2,985 prefixes, 25,930 duplicates and 17 overlaps or bogons left out), refusal with data‑plane traffic, refusal on an unknown DUT until the hardware switch is set, then **Quick check PASS: 12/12 sessions, 0 missing**; the user's exclusions applied; delete. All 111 checks pass.
+- **UI (Chromium):** upload, preview, use, lock of the routers fields, re‑open with the same peers ticked, back to generated prefixes, settings saved.
+
+**On the cluster (P6f "done when"):** Benchmark tab, device BIRD (CMNODE06), Import MRT…, URL `https://data.ris.ripe.net/rrc00/latest-bview.gz` (or an uploaded file), Pick the largest with 12 peers, Preview, Use these routes, preset Quick check. Keep the total within what BIRD on CMNODE06 holds comfortably, e.g. Max prefixes in total 120 000 at first.

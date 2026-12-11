@@ -42,7 +42,8 @@ class LimitError(ValueError):
 
 
 LIMIT_DEFAULTS = {"max_routers": 180, "max_prefixes_total": 2_000_000, "max_duration_s": 3600.0,
-                  "max_rate_mbps": 1000.0, "subnet_allow": []}
+                  "max_rate_mbps": 1000.0, "subnet_allow": [],
+                  "mrt_exclude": [], "mrt_on_hardware": False}   # P6f
 
 
 class StopRun(Exception):
@@ -89,6 +90,7 @@ class Ctx:
     traffic_last_t: dict = field(default_factory=dict)  # traffic: node -> t of its last shown sample
     dp_agents: list = field(default_factory=list)         # P6d: nodes with data-plane jobs
     dp_prev_tx: int = 0
+    mrt: dict | None = None                               # P6f: the MRT selection (prefix lists per router)
 
 
 class Engine(TrafficMixin, DataPlaneMixin):
@@ -97,6 +99,8 @@ class Engine(TrafficMixin, DataPlaneMixin):
         self.client = httpx.AsyncClient()
         self.ctx: Ctx | None = None
         self.task: asyncio.Task | None = None
+        from .mrtstore import MrtStore
+        self.mrt = MrtStore(cfg)        # P6f
         self.owner: str | None = None   # a test scheme that holds the engine (P3c-2): no other runs meanwhile
         # spawn, not fork: a forked worker would inherit the listening socket and keep the port
         # open after the controller stops
@@ -124,6 +128,8 @@ class Engine(TrafficMixin, DataPlaneMixin):
                 raise LimitError(f"{sc.traffic.duration_s:g} s is above the maximum run duration of {lim['max_duration_s']:g} s")
             return
         total = sc.routers.total * sc.routers.prefixes
+        if sc.routers.mrt:   # P6f: the selection is capped at max_prefixes_total (mrt_selection)
+            total = 0
         if sc.routers.total > lim["max_routers"]:
             raise LimitError(f"{sc.routers.total} routers is above the safety limit of {lim['max_routers']}")
         if total > lim["max_prefixes_total"]:
@@ -135,15 +141,46 @@ class Engine(TrafficMixin, DataPlaneMixin):
         if self.owner and owner != self.owner:
             raise Busy(f"test scheme {self.owner} is running")
         self.check_limits(sc)
+        sel = await self.mrt_selection(sc) if sc.routers.mrt else None
         rid = time.strftime("r-%Y%m%d-%H%M%S")
+        while (self.cfg.runs_dir / rid).exists():   # two runs in one second (a run that failed at once)
+            await asyncio.sleep(0.2)
+            rid = time.strftime("r-%Y%m%d-%H%M%S")
         rdir = self.cfg.runs_dir / rid
         rdir.mkdir(parents=True)
         self.store.create_run(rid, sc.name, sc.model_dump(), str(rdir))
         (rdir / "scenario.json").write_text(json.dumps(sc.model_dump(), indent=1))
         self.ctx = Ctx(rid, rdir, sc)
+        self.ctx.mrt = sel
         self.health.reset_run()
         self.task = asyncio.create_task(self._run(self.ctx))
         return rid
+
+    async def mrt_select(self, m, seed: int, with_prefixes: bool = True) -> dict:
+        """P6f: prefix lists from an MRT import (scenario.MrtSource), capped at the safety limit and
+        without the lab subnets. The preview and the run use the same parameters, so the run
+        reads the selection the preview cached."""
+        from .mrtstore import MrtStoreError, lab_exclude
+        lim = self.limits()
+        cap = min(x for x in (m.max_total, lim["max_prefixes_total"]) if x)
+        excl = lab_exclude(self.cfg, lim.get("mrt_exclude"))
+        try:
+            sel = await asyncio.to_thread(self.mrt.selection, m.id, m.peers, cap, m.max_per_router, excl,
+                                          seed, with_prefixes)
+        except KeyError as e:
+            raise LimitError(f"MRT import {m.id} not found") from e
+        except (MrtStoreError, ValueError) as e:
+            raise LimitError(str(e)) from e
+        sel["cap"] = cap
+        return sel
+
+    async def mrt_selection(self, sc: Scenario) -> dict:
+        """The run's selection; sets routers.prefixes to the mean per router (run list, history)."""
+        sel = await self.mrt_select(sc.routers.mrt, sc.routers.seed)
+        if not sel["stats"]["imported"]:
+            raise LimitError("the chosen MRT peers give no prefixes after the exclusions")
+        sc.routers.prefixes = max(1, round(sel["stats"]["imported"] / len(sc.routers.mrt.peers)))
+        return sel
 
     async def stop(self, rid: str, reason: str = "stopped by the user") -> bool:
         c = self.ctx
@@ -277,6 +314,11 @@ class Engine(TrafficMixin, DataPlaneMixin):
         if sc.dataplane and role != "router":
             raise RuntimeError(f"data-plane traffic needs the DUT in the Router role (it is {role})")
         routes = sc.routers.total * sc.routers.prefixes
+        if c.mrt:   # P6f
+            routes = c.mrt["stats"]["imported"]
+            if adapter not in ("bird-ssh", "frr", "quagga") and not self.limits().get("mrt_on_hardware"):
+                raise RuntimeError(f"MRT prefixes are real public addresses and {info['label']} would install them "
+                                   "in its forwarding table; allow it under Settings > Safety limits first")
         if info["max_routes"] and routes > info["max_routes"]:
             raise RuntimeError(f"{routes} routes is above the route limit of {info['max_routes']} for {info['label']}")
         if d.configure and adapter:
@@ -296,7 +338,7 @@ class Engine(TrafficMixin, DataPlaneMixin):
         self.store.update_run(c.id, dut=c.dut_info)
 
         # ---- plan
-        plans, meta = await asyncio.to_thread(make_plan, self.cfg, sc, c.id, dut_ip, asn, role, inv)
+        plans, meta = await asyncio.to_thread(make_plan, self.cfg, sc, c.id, dut_ip, asn, role, inv, c.mrt)
         live_mod = max(1, routes // 2000)                # ~2 000 sampled prefixes for the live latency
         c.agents = [a for a in agents if plans.get(a.node.name, {}).get("routers")]
         for a in c.agents:
@@ -311,7 +353,13 @@ class Engine(TrafficMixin, DataPlaneMixin):
         c.plans, c.meta = plans, meta
         c.snmp_peers = {r["ip"] for r in meta["routers"]}
         (c.dir / "routers.json").write_text(json.dumps(meta["routers"]))   # for the UI's routers table
-        self._event("plan", "info", f"{sc.routers.total} routers x {sc.routers.prefixes} prefixes on "
+        if c.mrt:
+            st = c.mrt["stats"]
+            self._event("plan", "info", f"MRT {c.mrt['name']}: {len(c.mrt['peers'])} peers, {st['imported']:,} prefixes "
+                        f"({st['duplicates']:,} duplicates, {st['excluded']:,} lab overlaps, {st['short']:,} shorter "
+                        f"than /8, {st['sampled_out'] + st['over_router_cap']:,} over the caps left out)")
+        self._event("plan", "info", f"{sc.routers.total} routers x {sc.routers.prefixes} prefixes"
+                    + (" (mean)" if c.mrt else "") + " on "
                     + ", ".join(f"{k} {v}" for k, v in meta["router_counts"].items() if v))
 
         # ---- DUT configuration, then load the agents
@@ -715,7 +763,8 @@ class Engine(TrafficMixin, DataPlaneMixin):
         return True
 
 
-def make_plan(cfg: Settings, sc: Scenario, rid: str, dut_ip: str, asn: int, role: str, inv: dict | None = None):
+def make_plan(cfg: Settings, sc: Scenario, rid: str, dut_ip: str, asn: int, role: str, inv: dict | None = None,
+              mrt_sel: dict | None = None):
     """Routers per node (CMNODE01 at weight 0.7); node, reserved, inventory and DUT addresses are skipped."""
     from tgen import inventory
     from tgen.planner import NodeSpec, Scenario as PlanScenario, build
@@ -735,7 +784,14 @@ def make_plan(cfg: Settings, sc: Scenario, rid: str, dut_ip: str, asn: int, role
                       prefixes_per_router=sc.routers.prefixes, seed=sc.routers.seed,
                       per_update=sc.routers.per_update, hold_time=sc.routers.hold_time, skip_ips=skip,
                       counts=counts)
-    return build(ps, nodes)
+    if mrt_sel:   # P6f: router k gets the prefixes of the k-th chosen peer
+        ps.prefix_lists = mrt_sel["prefixes"]
+        ps.sources = [f"AS{r['asn']} {r['ip']}" for r in mrt_sel["routers"]]
+    plans, meta = build(ps, nodes)
+    if mrt_sel:
+        meta["mrt"] = {k: mrt_sel[k] for k in ("id", "name", "stats", "exclude")} | {
+            "routers": mrt_sel["routers"]}
+    return plans, meta
 
 
 # ---------------------------------------------------------------------- analysis (separate process)

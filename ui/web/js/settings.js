@@ -65,13 +65,15 @@ async function restart(node) {
 function fillLimits(l) {
   $("limRouters").value = l.max_routers; $("limPrefixes").value = l.max_prefixes_total; $("limDuration").value = l.max_duration_s;
   $("limRate").value = l.max_rate_mbps; $("limAllow").value = (l.subnet_allow || []).join(", ");
+  $("limMrtEx").value = (l.mrt_exclude || []).join(", "); $("limMrtHw").checked = !!l.mrt_on_hardware;
   $("limMsg").textContent = "";
 }
 
 async function saveLimits() {
   const n = (id) => Number($(id).value.replace(/\s/g, ""));
   const body = { max_routers: n("limRouters"), max_prefixes_total: n("limPrefixes"), max_duration_s: n("limDuration"), max_rate_mbps: n("limRate"),
-    subnet_allow: $("limAllow").value.split(",").map((x) => x.trim()).filter(Boolean) };
+    subnet_allow: $("limAllow").value.split(",").map((x) => x.trim()).filter(Boolean),
+    mrt_exclude: $("limMrtEx").value.split(",").map((x) => x.trim()).filter(Boolean), mrt_on_hardware: $("limMrtHw").checked };
   const m = $("limMsg"); m.className = "small";
   try { const r = await api("PUT", "/api/settings/limits", body); G.limits = r.limits; fillLimits(r.limits); m.textContent = t("settings.saved"); m.classList.add("ok"); }
   catch (e) { m.textContent = e.status === 409 ? t("settings.restart.busy") : e.message; m.classList.add("bad"); }
