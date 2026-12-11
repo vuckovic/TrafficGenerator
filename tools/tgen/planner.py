@@ -42,6 +42,8 @@ class Scenario:
     establish_per_s: float = 0.0
     skip_ips: list[str] = field(default_factory=list)   # never give these to routers (DUT, nodes)
     counts: list[int] | None = None   # R1: routers per node, in node order (None = split by weight)
+    prefix_lists: list[list[str]] | None = None   # P6f: fixed prefixes per router (MRT import), in router order
+    sources: list[str] | None = None              # P6f: where each router's prefixes came from (MRT peer)
 
 
 def split(total: int, nodes: list[NodeSpec]) -> list[int]:
@@ -88,16 +90,22 @@ def build(sc: Scenario, nodes: list[NodeSpec], now_ms: int | None = None) -> tup
         ip_cursor += 1
         return ip
 
+    if sc.prefix_lists is not None and len(sc.prefix_lists) != sc.routers_total:
+        raise ValueError(f"{len(sc.prefix_lists)} prefix lists for {sc.routers_total} routers")
     routers = []
     idx = 0
     for node, n in zip(nodes, counts):
         for _ in range(n):
             ip = next_ip()
-            routers.append({
-                "name": f"R{idx + 1:02d}", "node": node.name, "asn": asns[idx], "ip": ip,
-                "prefixes": generate_prefixes(sc.prefixes_per_router, sc.seed * 1000 + idx, sc.pool,
-                                              sc.len_min, sc.len_max, sc.exclude, taken),
-            })
+            r = {"name": f"R{idx + 1:02d}", "node": node.name, "asn": asns[idx], "ip": ip}
+            if sc.prefix_lists is not None:
+                r["prefixes"] = list(sc.prefix_lists[idx])
+                if sc.sources:
+                    r["source"] = sc.sources[idx]
+            else:
+                r["prefixes"] = generate_prefixes(sc.prefixes_per_router, sc.seed * 1000 + idx, sc.pool,
+                                                  sc.len_min, sc.len_max, sc.exclude, taken)
+            routers.append(r)
             idx += 1
     total_prefixes = sum(len(r["prefixes"]) for r in routers)
 
@@ -119,7 +127,7 @@ def build(sc: Scenario, nodes: list[NodeSpec], now_ms: int | None = None) -> tup
             } for r in mine],
         }
     meta = {
-        "run_id": sc.run_id, "scenario": sc.__dict__, "nodes": [n.__dict__ for n in nodes],
+        "run_id": sc.run_id, "scenario": {k: v for k, v in sc.__dict__.items() if k != "prefix_lists"}, "nodes": [n.__dict__ for n in nodes],
         "router_counts": dict(zip([n.name for n in nodes], counts)),
         "timing": {},
         "routers": [{k: v for k, v in r.items() if k != "prefixes"} | {"prefix_count": len(r["prefixes"])}

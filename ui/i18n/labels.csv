@@ -1038,3 +1038,46 @@ traffic.bgp_mix,label,BGP messages: announce / withdraw / KEEPALIVE / OPEN / NOT
 traffic.bgp_per_update,label,Prefixes per UPDATE,Префикса по UPDATE поруци
 traffic.preset.bgp_smoke,option,"BGP stateless smoke (190 Mbit/s, 60 s)","BGP без стања, брза провера (190 Mbit/s, 60 s)"
 traffic.preset.ac2_bgp,option,"AC2 BGP stateless (992 Mbit/s, 11 min, 100 prefixes/UPDATE)","AC2 BGP без стања (992 Mbit/s, 11 min, 100 префикса/UPDATE)"
+mrt.button,button,Import MRT…,Увези MRT…
+mrt.title,heading,Import routes from an MRT dump,Увоз рута из MRT датотеке
+mrt.hint,text,"A RIB dump (RIPE RIS bview, RouteViews rib; plain, .gz or .bz2). Each chosen peer becomes one emulated router with that peer's IPv4 prefixes. Prefixes only: the routers keep their own ASN and AS paths.","RIB датотека (RIPE RIS bview, RouteViews rib; обична, .gz или .bz2). Сваки изабрани пир постаје један емулирани рутер са IPv4 префиксима тог пира. Само префикси: рутери задржавају свој ASN и AS путање."
+mrt.imports,label,Imported dumps,Увезене датотеке
+mrt.none,option,No dump imported yet,Још нема увезених датотека
+mrt.empty,text,Upload a dump or give its URL.,Пошаљите датотеку или наведите њену адресу.
+mrt.upload,button,Upload file…,Пошаљи датотеку…
+mrt.url,label,Or download on the controller from a URL,Или преузми на контролеру са адресе
+mrt.fetch,button,Download,Преузми
+mrt.delete,button,Delete,Обриши
+mrt.delete.confirm,text,Delete this dump and its index?,Обрисати ову датотеку и њен индекс?
+mrt.state.receiving,text,Receiving…,Пријем…
+mrt.state.uploading,text,Uploading {pct} %…,Слање {pct} %…
+mrt.state.downloading,text,Downloading {pct} %…,Преузимање {pct} %…
+mrt.state.scanning,text,Reading the dump {pct} %…,Читање датотеке {pct} %…
+mrt.state.ready,text,"{n} IPv4 prefixes, {peers} peers","{n} IPv4 префикса, {peers} пирова"
+mrt.state.error,text,error,грешка
+mrt.upload_failed,text,Upload failed.,Слање није успело.
+mrt.info,text,"{format} · collector {collector} · view {view} · {time} · {v4} IPv4 and {v6} IPv6 prefixes · {peers} peers, {full} with a full IPv4 table","{format} · колектор {collector} · поглед {view} · {time} · {v4} IPv4 и {v6} IPv6 префикса · {peers} пирова, {full} са пуном IPv4 табелом"
+mrt.n,label,Peers (routers),Пирова (рутера)
+mrt.max_total,label,Max prefixes in total,Највише префикса укупно
+mrt.max_per_router,label,Max prefixes per router,Највише префикса по рутеру
+mrt.top,button,Pick the largest,Изабери највеће
+mrt.col.peer,column,Peer,Пир
+mrt.col.v4,column,IPv4 prefixes,IPv4 префикса
+mrt.col.router,column,Router,Рутер
+mrt.col.imported,column,Imported,Увезено
+mrt.full,text,full table,пуна табела
+mrt.sum.pick,text,"{n} peers chosen. Preview shows the prefixes per router after duplicates, lab subnets and caps.","Изабрано пирова: {n}. Преглед приказује префиксе по рутеру после дупликата, лабораторијских подмрежа и ограничења."
+mrt.sum.none,text,Choose at least one peer.,Изаберите бар један пир.
+mrt.sum.empty,text,The chosen peers give no prefixes after the exclusions.,Изабрани пирови не дају ниједан префикс после изузимања.
+mrt.sum,text,"{n} prefixes for {r} routers (limit {limit}). Left out: {dup} duplicates, {lab} overlapping the lab subnets or reserved ranges, {short} shorter than /8, {cap} over the caps. About {mb} MB.","{n} префикса за {r} рутера (ограничење {limit}). Изостављено: {dup} дупликата, {lab} преклапања са лабораторијским подмрежама или резервисаним опсезима, {short} краћих од /8, {cap} преко ограничења. Око {mb} MB."
+mrt.previewing,text,Counting…,Бројање…
+mrt.preview,button,Preview,Преглед
+mrt.use,button,Use these routes,Користи ове руте
+mrt.line,text,"Prefixes from MRT: {name}, {n} peers","Префикси из MRT: {name}, {n} пирова"
+mrt.line.prefixes,text,{n} prefixes,{n} префикса
+mrt.off,button,Use generated prefixes,Користи генерисане префиксе
+mrt.missing,text,This dump is no longer on the controller.,Ова датотека више није на контролеру.
+settings.mrt_exclude,label,Never import these networks from MRT,Никад не увози ове мреже из MRT
+settings.mrt_exclude.hint,text,"Comma-separated, on top of the lab subnets (traffic subnet and every node's /24).","Раздвојене зарезом, поред лабораторијских подмрежа (подмрежа саобраћаја и /24 сваког чвора)."
+settings.mrt_hw,label,Allow MRT routes on hardware DUTs,Дозволи MRT руте на хардверским DUT‑овима
+settings.mrt_hw.tip,tooltip,"MRT prefixes are real public addresses. A hardware router installs them in its forwarding table, so traffic from the router itself to those addresses goes to the emulated routers during the run. BIRD, FRR and Quagga are always allowed.","MRT префикси су стварне јавне адресе. Хардверски рутер их уписује у табелу прослеђивања, па саобраћај самог рутера ка тим адресама током теста иде ка емулираним рутерима. BIRD, FRR и Quagga су увек дозвољени."

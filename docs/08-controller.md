@@ -52,6 +52,8 @@ All bodies are JSON. Times are ms since the Unix epoch.
 | `POST /api/password {current, new}` | change the admin password (S6); the hash is kept in the database, `tgen-controller set-password` resets it |
 | `GET/PUT /api/settings/limits` | safety limits (S3): max routers (180), max prefixes in total (2 000 000), max duration (controller.toml, 3600 s), max data rate (1000 Mb/s, used from P6), DUT subnet allow‑list; `422` for a run above a limit |
 | `POST /api/nodes/{name}/restart` | restart that node's agent (S1, agent 0.4.2); `409` during a run or scheme |
+| `GET /api/mrt` · `POST /api/mrt?name=` (raw body) · `POST /api/mrt/fetch {url}` · `GET /api/mrt/{id}` · `DELETE /api/mrt/{id}` | MRT RIB dumps (P6f, doc 11 §11): upload (streamed, ≤ 4 GB) or download on the controller, then a background scan; `state` receiving → downloading → scanning → ready / error, with `progress` and, when ready, `info` (format, collector, view, time, IPv4/IPv6 counts, peers with their counts) |
+| `POST /api/mrt/{id}/preview {peers, max_total?, max_per_router?, seed?}` | prefixes per router after duplicates, lab subnets, reserved ranges and caps (`counts`, `stats`, `routers`, `cap`); the run reuses this selection |
 
 ## 4. Scenario engine
 
@@ -89,6 +91,7 @@ All bodies are JSON. Times are ms since the Unix epoch.
 ```
 
 - **BGP stateless** (P6e, 2026‑12‑10): `traffic.mode: "bgp"`, `bgp_mix` [announce, withdraw, KEEPALIVE, OPEN, NOTIFICATION] % (default 70/20/8/1/1) and `bgp_per_update` (1–300, default 10) go to the senders as `send.mode`/`send.bgp`; everything else (sink, AC2/AC3 gate, report) is the same as a TCP/IP traffic run.
+- **`routers.mrt`** (P6f, 2026‑12‑11, doc 11 §11): `{"id": "m-…", "peers": [3, 17, …], "max_total": null, "max_per_router": 200000}`. The routers are the chosen peers of an imported MRT dump, in that order, and carry those peers' IPv4 prefixes; `total` becomes the number of peers and `prefixes` the mean per router. Not with `dataplane` (real public addresses). On a DUT whose adapter is not BIRD, FRR or Quagga the run needs the safety limit `mrt_on_hardware`; `mrt_exclude` adds networks that are never imported.
 - **`dataplane` block on a BGP run** (P6d, 2026‑12‑10, doc 11 §9): data‑plane traffic through the DUT, Router role only.
 ```json
 "dataplane": {"rate_mbps": 100, "size": "imix", "mix": [0, 100, 0], "dst_per_router": 8, "settle_s": 5}

@@ -82,6 +82,84 @@ class Live(threading.Thread):
                     continue
 
 
+def mrt_dump(peers: int = 14, prefixes: int = 3000, seed: int = 3) -> bytes:
+    """A RIB dump like a small RIPE RIS bview (tests/controller/test_mrt.py writes the records):
+    public-looking /16-/24 prefixes, most peers with nearly full tables, and a few prefixes
+    that overlap the lab subnets."""
+    import gzip
+    import random
+    sys.path.insert(0, str(REPO / "tests" / "controller"))
+    import test_mrt as tm
+    rnd = random.Random(seed)
+    plist = [(f"198.51.100.{i + 1}", 3000 + i) for i in range(peers - 1)] + [("2001:db8::99", 64999)]
+    nets = set()
+    while len(nets) < prefixes:
+        ln = rnd.randint(16, 24)
+        a = rnd.randrange(11 << 24, 223 << 24) >> (32 - ln) << (32 - ln)
+        nets.add(f"{a >> 24}.{(a >> 16) & 255}.{(a >> 8) & 255}.{a & 255}/{ln}")
+    nets = sorted(nets, key=lambda n: (int.from_bytes(bytes(map(int, n.split("/")[0].split("."))), "big"), n))
+    out = tm.peer_table(plist)
+    rows = [(n, [i for i in range(peers - 1) if rnd.random() < (0.9 if i < 10 else 0.3)] or [0]) for n in nets]
+    rows += [("10.100.7.0/24", [0, 1]), ("192.168.100.0/22", [2]), ("0.0.0.0/0", [0])]
+    for seq, (n, holders) in enumerate(rows):
+        out += tm.rib(seq, n, holders, peers=plist)
+    out += tm.rib(len(rows), "2001:db8:5::/48", [0, peers - 1], peers=plist)
+    return gzip.compress(out)
+
+
+def mrt_quick(c: httpx.Client, quick: Scenario, routers: int) -> None:
+    up = c.post("/api/mrt", params={"name": "../bview e2e.gz"}, content=mrt_dump(), timeout=60)
+    check(up.status_code == 202 and up.json()["name"] == "bview_e2e.gz", f"MRT dump uploaded ({up.status_code} {up.text[:200]})")
+    mid = up.json()["id"]
+    for _ in range(100):
+        m = c.get(f"/api/mrt/{mid}").json()
+        if m["state"] in ("ready", "error"):
+            break
+        time.sleep(0.2)
+    info = m.get("info") or {}
+    check(m["state"] == "ready" and info.get("format") == "TABLE_DUMP_V2" and len(info.get("peers", [])) == 14
+          and info.get("v6_prefixes") == 1, f"MRT dump scanned ({m['state']}, {m.get('error')})")
+    check(any(x["id"] == mid and x["peer_count"] == 14 for x in c.get("/api/mrt").json()["imports"]), "MRT import listed")
+    bad = c.post("/api/mrt/fetch", json={"url": "file:///etc/passwd"})
+    check(bad.status_code == 422, "MRT download only from http(s)")
+    check(c.post(f"/api/mrt/{mid}/preview", json={"peers": [99]}).status_code == 422, "peer outside the table refused")
+    top = sorted(info["peers"], key=lambda p: (-p["v4"], p["i"]))[:routers]
+    peers = [p["i"] for p in top]
+    pv = c.post(f"/api/mrt/{mid}/preview", json={"peers": peers, "seed": 7}, timeout=60).json()
+    st = pv.get("stats", {})
+    check(sum(pv.get("counts", [])) == st.get("imported", -1) > 2500 and st["excluded"] >= 2 and st["short"] == 1
+          and st["duplicates"] > 0, f"MRT preview: duplicates and lab overlaps left out {st}")
+    body = quick.model_dump()
+    body["name"] = "e2e MRT quick check"
+    body["routers"] |= {"mrt": {"id": mid, "peers": peers}}
+    dp = dict(body, dataplane={"rate_mbps": 10})
+    r = c.post("/api/runs", json={"scenario": dp})
+    check(r.status_code == 422 and "MRT" in r.text, f"MRT with data-plane traffic refused ({r.status_code})")
+    # the e2e DUT is an external BIRD (no adapter): MRT prefixes need the hardware switch
+    r = c.post("/api/runs", json={"scenario": body})
+    run = wait_state(c, r.json()["id"], ("done", "failed", "stopped"), 60) if r.status_code == 202 else {}
+    check(run.get("state") == "failed" and "Safety limits" in (run.get("error") or ""), f"MRT on an unknown DUT refused ({run.get('error')})")
+    lim = c.get("/api/settings/limits").json()["limits"]
+    c.put("/api/settings/limits", json=lim | {"mrt_on_hardware": True, "mrt_exclude": ["11.0.0.0/8"]})
+    r = c.post("/api/runs", json={"scenario": body})
+    check(r.status_code == 202, f"MRT run accepted ({r.status_code} {r.text[:200]})")
+    rid = r.json()["id"]
+    run = wait_state(c, rid, ("done", "failed", "stopped"), 240)
+    s = run.get("summary") or {}
+    check(run["state"] == "done" and s.get("gate_ok") is True and s.get("missing") == 0
+          and s.get("sessions") == f"{routers}/{routers}", f"MRT quick check passed ({run['state']}, {run.get('error')}, {s.get('sessions')}, missing {s.get('missing')})")
+    rt = c.get(f"/api/runs/{rid}/files/routers.json").json()
+    meta = c.get(f"/api/runs/{rid}/files/meta.json").json()
+    imported = meta.get("mrt", {}).get("stats", {}).get("imported", 0)
+    check(len(rt) == routers and all(x.get("source", "").startswith("AS3") for x in rt)
+          and sum(x["prefix_count"] for x in rt) == imported == meta["total_prefixes"], "routers carry the chosen peers' prefixes")
+    check(imported < st["imported"] and meta["mrt"]["stats"]["excluded"] > st["excluded"], "the user's MRT exclusions applied")
+    check(run["scenario"]["routers"]["prefixes"] == round(imported / routers), "mean prefixes per router recorded")
+    check(any("MRT bview_e2e.gz" in e["text"] for e in run["events"]), "MRT selection in the run events")
+    c.put("/api/settings/limits", json=lim)
+    check(c.delete(f"/api/mrt/{mid}").status_code == 200 and c.get(f"/api/mrt/{mid}").status_code == 404, "MRT import deleted")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", default=str(REPO / "agent" / "build" / "tgen-agent"))
@@ -266,6 +344,10 @@ def main() -> int:
         check(len(c.get("/api/runs").json()) == 2, "history lists both runs")
         check(c.delete(f"/api/runs/{rid2}").status_code == 200 and c.get(f"/api/runs/{rid2}").status_code == 404,
               "finished run deleted")
+
+        # --- P6f: MRT import (upload, scan, preview) and a quick check on BIRD with the imported prefixes
+        print("P6f: MRT import and quick check", flush=True)
+        mrt_quick(c, quick, args.routers)
 
         # --- run 3: a Cisco DUT configured by the controller (netmiko mock: IOS config -> BIRD)
         print("run 3: Cisco DUT (mock) configured by the controller", flush=True)

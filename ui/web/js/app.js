@@ -8,6 +8,7 @@ import { initReport, openReport, renderReport, renderCompareIfOpen } from "./rep
 import { initDutLogs, openDutLogs, renderDutLogs } from "./dutlogs.js";
 import { initSettings, loadSettings, renderNodes as renderNodeTable } from "./settings.js";
 import { initTraffic, renderTrafficLive, isTraffic, loadTrafficScenario, startTraffic } from "./traffic.js";
+import { initMrt, mrtSource, setMrtSource, meanPerRouter } from "./mrt.js";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -401,7 +402,7 @@ function perNodeCounts() {
 }
 function renderPerNode(fill) {
   const on = $("rPerNodeOn").checked, box = $("rPerNode");
-  box.hidden = !on; $("rTotal").disabled = on || runActive();
+  box.hidden = !on; $("rTotal").disabled = on || runActive() || !!mrtSource();
   if (!on) { splitLine(); return; }
   const dn = dutNode();
   const names = S.cluster.length ? S.cluster.map((n) => n.node) : ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05", "CMNODE06"];
@@ -425,6 +426,15 @@ function renderPerNode(fill) {
   const c = perNodeCounts(), sum = Object.values(c).reduce((a, b) => a + b, 0);
   $("rTotal").value = sum;
   $("rSplit").textContent = t("routers.per_node.sum", { n: num(sum) }) + (dn ? " · " + t("routers.per_node.dut_line", { node: dn }) : "");
+}
+
+// P6f: with an MRT import the routers are the chosen peers and their prefixes come from the dump
+function applyMrt() {
+  const src = mrtSource();
+  ["rTotal", "rPrefixes"].forEach((id) => { $(id).dataset.forceDisabled = src ? "1" : "0"; });
+  $("rPrefixes").disabled = !!src || runActive();
+  if (src) { $("rTotal").value = src.peers.length; const m = meanPerRouter(); if (m) $("rPrefixes").value = m; }
+  renderPerNode(false);
 }
 
 function splitLine() {
@@ -451,7 +461,7 @@ function renderRouters() {
     const state = st.state || "—";
     const cls = state === "Established" ? "ok" : state === "Idle" || state === "Stopped" ? "small" : "warn";
     body.append(el("tr", {}, el("td", { class: "td mono", text: r.name }), el("td", { class: "td", text: r.node }), el("td", { class: "td mono", text: String(r.asn) }),
-      el("td", { class: "td mono", text: r.ip }), el("td", { class: "td mono", text: num(r.prefix_count) }), el("td", { class: "td" }, el("span", { class: cls, style: "font-weight:600", text: state }))));
+      el("td", { class: "td mono", text: r.ip }), el("td", { class: "td mono", text: num(r.prefix_count) + (r.source ? " · " + r.source : "") }), el("td", { class: "td" }, el("span", { class: cls, style: "font-weight:600", text: state }))));
   });
   const foot = $("routersFoot"); foot.innerHTML = "";
   const total = rows.reduce((a, r) => a + (r.prefix_count || 0), 0);
@@ -477,6 +487,7 @@ function loadScenario(sc, name) {
   $("rPerNodeOn").checked = !!r.per_node; renderPerNode(false);
   if (r.per_node) $$("#rPerNode input").forEach((i) => { i.value = r.per_node[i.dataset.node] || 0; });
   setv("rTotal", r.total); setv("rPrefixes", r.prefixes); setv("rPerUpd", r.per_update); setv("seed", r.seed); setv("rHold", r.hold_time);
+  setMrtSource(r.mrt || null);
   $("runName").value = name || sc.name || "";
   const dp = sc.dataplane;
   $("dpOn").checked = !!dp;
@@ -592,7 +603,7 @@ async function start() {
   try {
     const scenario = {
       name: $("runName").value.trim() || "run", dut: dutSpec(pw, $("enable").value || null),
-      routers: { total: intOr("rTotal", 60), prefixes: intOr("rPrefixes", 10000), per_update: intOr("rPerUpd", 0), seed: intOr("seed", 1), hold_time: intOr("rHold", 90), per_node: perNodeCounts() },
+      routers: { total: intOr("rTotal", 60), prefixes: intOr("rPrefixes", 10000), per_update: intOr("rPerUpd", 0), seed: intOr("seed", 1), hold_time: intOr("rHold", 90), per_node: perNodeCounts(), mrt: mrtSource() },
       phases: S.phases,
     };
     if ($("dpOn").checked) {   // P6d: data-plane traffic through the DUT (router role)
@@ -818,6 +829,7 @@ function wire() {
   initTraffic({ S, loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() });
   initDutLogs({ phaseName: (p) => phaseName(p) });
   initSettings({ busy: () => runActive() || schemeActive() });
+  initMrt({ onChange: applyMrt, seed: () => intOr("seed", 1) });
   $("device").addEventListener("change", (e) => pickDevice(e.target.value));
   $("snmpOn").addEventListener("change", renderSnmp);
   $("snmpTest").addEventListener("click", snmpTest);

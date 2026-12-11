@@ -67,6 +67,22 @@ class Dut(BaseModel):
     snmp_community: str | None = Field(None, exclude=True, max_length=64)
 
 
+class MrtSource(BaseModel):
+    """P6f (D4): the routers' prefixes come from an MRT RIB dump instead of the generator. Each
+    chosen peer of the dump becomes one router (in this order); prefixes only, the routers keep
+    their own ASN and generated AS paths (Q3)."""
+    id: str = Field(pattern=r"^m-\d{8}-\d{6}-[0-9a-f]{4}$")
+    peers: list[int] = Field(min_length=1, max_length=600)
+    max_total: int | None = Field(None, ge=1)
+    max_per_router: int = Field(200_000, ge=1, le=200_000)
+
+    @model_validator(mode="after")
+    def _peers(self):
+        if len(set(self.peers)) != len(self.peers) or min(self.peers) < 0:
+            raise ValueError("MRT import: every peer once")
+        return self
+
+
 class Routers(BaseModel):
     total: int = Field(60, ge=1, le=600)
     # R1: routers per node by name (e.g. {"CMNODE01": 8, "CMNODE02": 13}); the total becomes their sum.
@@ -76,6 +92,7 @@ class Routers(BaseModel):
     per_update: int = Field(0, ge=0)
     seed: int = 1
     hold_time: int = Field(90, ge=3)
+    mrt: MrtSource | None = None                     # P6f: prefixes from an MRT dump
 
     @model_validator(mode="after")
     def _per_node(self):
@@ -88,6 +105,10 @@ class Routers(BaseModel):
             self.total = sum(self.per_node.values())
             if self.total > 600:
                 raise ValueError("at most 600 routers")
+        if self.mrt:
+            if self.per_node is not None and self.total != len(self.mrt.peers):
+                raise ValueError(f"MRT import: {len(self.mrt.peers)} peers chosen but {self.total} routers per node")
+            self.total = len(self.mrt.peers)
         return self
 
 
@@ -190,6 +211,9 @@ class Scenario(BaseModel):
             if self.traffic is None:
                 raise ValueError("a traffic run needs the traffic settings")
             return self
+        if self.routers.mrt and self.dataplane:
+            raise ValueError("data-plane traffic needs generated prefixes: MRT prefixes are real public "
+                             "addresses (the DUT would forward test traffic towards them)")
         types = [p.type for p in self.phases]
         if not types or types[0] != "establish":
             raise ValueError("the first phase must be establish")
