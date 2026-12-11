@@ -1081,3 +1081,18 @@ settings.mrt_exclude,label,Never import these networks from MRT,Никад не 
 settings.mrt_exclude.hint,text,"Comma-separated, on top of the lab subnets (traffic subnet and every node's /24).","Раздвојене зарезом, поред лабораторијских подмрежа (подмрежа саобраћаја и /24 сваког чвора)."
 settings.mrt_hw,label,Allow MRT routes on hardware DUTs,Дозволи MRT руте на хардверским DUT‑овима
 settings.mrt_hw.tip,tooltip,"MRT prefixes are real public addresses. A hardware router installs them in its forwarding table, so traffic from the router itself to those addresses goes to the emulated routers during the run. BIRD, FRR and Quagga are always allowed.","MRT префикси су стварне јавне адресе. Хардверски рутер их уписује у табелу прослеђивања, па саобраћај самог рутера ка тим адресама током теста иде ка емулираним рутерима. BIRD, FRR и Quagga су увек дозвољени."
+scenario.preset.acceptance,option,Acceptance (AC1–AC6),Пријем (AC1–AC6)
+load.on,label,Full-load traffic beside the run,Саобраћај пуног оптерећења уз тест
+load.tip,tooltip,"Crafted traffic from every other node into the sink while the emulated routers run their phases: it starts once all sessions are up and stops before teardown. This is the spec's full load for AC6, and its 10-minute window gives AC2. Not with data-plane traffic.","Генерисани саобраћај са свих осталих чворова ка пријемнику док емулирани рутери пролазе кроз фазе: почиње кад су све сесије успостављене и стаје пре гашења. То је пуно оптерећење из спецификације за AC6, а његов прозор од 10 минута даје AC2. Не заједно са саобраћајем равни података."
+load.sink,label,Sink,Пријемник
+load.note,text,"Senders: {senders} → sink {sink}. CMNODE01 sends at 0.7 weight and is never the sink.","Пошиљаоци: {senders} → пријемник {sink}. CMNODE01 шаље са тежином 0,7 и никад није пријемник."
+load.live,label,Full load,Пуно оптерећење
+load.k,label,"Full load: steady L2, best 10 min, loss","Пуно оптерећење: стабилно L2, најбољих 10 min, губитак"
+acc.title,heading,Acceptance criteria (AC1–AC6),Критеријуми пријема (AC1–AC6)
+acc.hint,text,"The specification's acceptance criteria as far as this run shows them. INFO means the run cannot show it (use the Acceptance preset for all six).","Критеријуми пријема из спецификације у мери у којој их овај тест показује. INFO значи да тест то не може да покаже (за свих шест користите профил Пријем)."
+acc.ac1,text,Every node takes part,Сви чворови учествују
+acc.ac2,text,"≥ 940 Mbit/s L2 for 10 min, loss < 0.1 %","≥ 940 Mbit/s L2 током 10 min, губитак < 0,1 %"
+acc.ac3,text,Node CPU p95 ≤ 70 %,CPU чвора p95 ≤ 70 %
+acc.ac4,text,"Target scale (60 × 10 000) established, send lag p99 < 10 ms","Циљна величина (60 × 10 000) успостављена, кашњење слања p99 < 10 ms"
+acc.ac5,text,"Clocks within 1 ms, latencies ± 1 ms","Сатови унутар 1 ms, кашњења ± 1 ms"
+acc.ac6,text,"UI and live view responsive under full load, CMNODE01 within its share","Интерфејс и приказ уживо одзивни под пуним оптерећењем, CMNODE01 у својим границама"

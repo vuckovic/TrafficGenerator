@@ -17,6 +17,8 @@
 #include <thread>
 #include <vector>
 
+// P7a: without TCP_NODELAY every reply waits ~40 ms (Nagle + delayed ACK on headers and body)
+#define CPPHTTPLIB_TCP_NODELAY true
 #include <httplib.h>
 
 #include "tgen/dp_job.hpp"
@@ -167,6 +169,32 @@ json host_info(const std::string& iface) {
   return h;
 }
 
+// P7a (AC5): chrony's view of this node's clock, from `chronyc -c tracking` (CSV: ref id, ref
+// name, stratum, ref time, system time offset, last offset, RMS offset, frequency, residual
+// frequency, skew, root delay, root dispersion, update interval, leap status). null without chrony.
+json chrony_tracking() {
+  FILE* p = popen("timeout 2 chronyc -c tracking 2>/dev/null", "r");
+  if (!p) return nullptr;
+  char buf[512];
+  std::string line;
+  if (fgets(buf, sizeof buf, p)) line = buf;
+  pclose(p);
+  std::vector<std::string> f;
+  std::string cur;
+  for (char c : line) {
+    if (c == ',') { f.push_back(cur); cur.clear(); }
+    else if (c != '\n' && c != '\r') cur += c;
+  }
+  f.push_back(cur);
+  if (f.size() < 14) return nullptr;
+  auto num = [](const std::string& s) -> json {
+    try { size_t n = 0; double v = std::stod(s, &n); return n ? json(v) : json(nullptr); } catch (...) { return nullptr; }
+  };
+  return {{"ref", f[1]}, {"stratum", num(f[2])}, {"system_offset_s", num(f[4])}, {"last_offset_s", num(f[5])},
+          {"rms_offset_s", num(f[6])}, {"root_delay_s", num(f[10])}, {"root_dispersion_s", num(f[11])},
+          {"leap", f[13]}};
+}
+
 void reply(httplib::Response& res, int status, const json& body) {
   res.status = status;
   res.set_content(body.dump(), "application/json");
@@ -224,6 +252,14 @@ int serve_main(const std::string& listen, const std::string& token_file, const s
                      {"cores", std::thread::hardware_concurrency()},
                      {"traffic", ag.traffic_status()},
                      {"host", host_info(ag.default_iface)}});
+  });
+
+  // P7a (AC5): the clock in µs for the controller's offset estimate (it times the request), and chrony
+  svr.Get("/v1/clock", [&](const httplib::Request& req, httplib::Response& res) {
+    const auto t = now_ns();
+    json body = {{"now_us", t / 1000}, {"node", ag.node_name}};
+    if (req.get_param_value("chrony") != "0") body["chrony"] = chrony_tracking();
+    reply(res, 200, body);
   });
 
   // S1 restart agent: exits with 75 so systemd (Restart=on-failure) starts it again; refused during a run

@@ -312,15 +312,17 @@ def best_window(series: list[dict], n: int) -> float | None:
     return best / n
 
 
-def traffic_report(d: Path, health_max: dict, state: str) -> dict:
-    meta = json.loads((d / "meta.json").read_text())
+def traffic_report(d: Path, health_max: dict, state: str, prefix: str = "traffic", meta: dict | None = None) -> dict:
+    """A traffic run's report; with prefix "load" and the load's meta, the full-load traffic
+    beside a BGP run (P7a)."""
+    meta = meta or json.loads((d / "meta.json").read_text())
     tr = meta["traffic"]
     sink = None
-    if meta.get("sink") and (d / f"traffic-sink-{meta['sink']}.json").exists():
-        sink = json.loads((d / f"traffic-sink-{meta['sink']}.json").read_text())
+    if meta.get("sink") and (d / f"{prefix}-sink-{meta['sink']}.json").exists():
+        sink = json.loads((d / f"{prefix}-sink-{meta['sink']}.json").read_text())
     senders = {}
-    for p in sorted(d.glob("traffic-send-*.json")):
-        senders[p.stem.removeprefix("traffic-send-")] = json.loads(p.read_text())
+    for p in sorted(d.glob(f"{prefix}-send-*.json")):
+        senders[p.stem.removeprefix(f"{prefix}-send-")] = json.loads(p.read_text())
     per_node, sent_all, got_all = [], 0, 0
     # steady part: after the ramp-up, up to the senders' last full second
     sent_t = [p["t"] for r in senders.values() for p in r.get("series", []) if p.get("pps")]

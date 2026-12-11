@@ -113,6 +113,16 @@ export function renderReport() {
     gb.append(el("tr", {}, el("td", { class: "td", colspan: "3", style: "white-space:normal;color:#6E6E87", text: r.error || t("report.gate.none") })));
     $("repGateNote").textContent = "";
   }
+  // P7a: acceptance criteria AC1-AC6 on this run
+  const acc = rep && rep.acceptance;
+  $("repAccCard").hidden = !(acc && acc.length) || traffic;
+  const ab = $("repAcc"); ab.innerHTML = "";
+  (acc || []).forEach((a) => {
+    const v = a.passed === null ? ["info", "#6E6E87"] : a.passed ? ["pass", "#1F8A5B"] : ["fail", "#E0393E"];
+    ab.append(el("tr", {}, el("td", { class: "td mono", text: a.ac }), el("td", { class: "td", style: "white-space:normal", text: t("acc." + a.ac.toLowerCase()) }),
+      el("td", { class: "td mono", style: "white-space:normal;font-size:12px", text: a.detail }),
+      el("td", { class: "td" }, el("span", { style: `display:inline-flex;align-items:center;gap:6px;font-weight:600;color:${v[1]}` }, el("span", { class: "dot", style: `background:${v[1]}` }), t("verdict." + v[0])))));
+  });
   // key figures
   const kb = $("repKey"); kb.innerHTML = "";
   const row = (k, v) => kb.append(el("tr", {}, el("td", { class: "td", style: "white-space:normal", text: t(k) }), el("td", { class: "td mono", style: "white-space:normal", text: v })));
@@ -138,6 +148,10 @@ export function renderReport() {
     if (d.link_use_pct !== undefined) row("report.k.link", pct(d.link_use_pct) + (d.payload_mbps ? ` · ${num(d.payload_mbps, 1)} Mb/s` : ""));
     row("report.k.correct", `${num(k.missing_routes)} / ${num(k.extra_routes)}`);
     row("report.k.resets", num(s.resets));
+    if (rep.load) {   // P7a: full-load traffic beside the run
+      const k = rep.load.totals;
+      row("load.k", `${num(k.rx_l2_mbps_steady, 1)} Mbit/s L2 · ${k.rx_l2_mbps_best_10min === null ? "—" : num(k.rx_l2_mbps_best_10min, 1)} · ${k.loss_pct === null ? "—" : num(k.loss_pct, 4) + " %"}`);
+    }
     row("report.k.health", `${ms(hm.api_p95_ms)} ms · ${ms(hm.ws_delay_ms)} ms`);
   } else row("report.gate.none", "—");
   // latency (traffic runs: one-way sender -> sink latency in µs)

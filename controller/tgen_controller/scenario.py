@@ -203,6 +203,9 @@ class Scenario(BaseModel):
     phases: list[Phase] = []
     traffic: Traffic | None = None
     dataplane: DataPlane | None = None                 # P6d: BGP run with traffic through the DUT
+    # P7a (AC6 full load): traffic from the senders into a sink beside a BGP run, from the moment
+    # all sessions are up until teardown; duration_s is ignored (the phases decide)
+    load: Traffic | None = None
     limits: Limits = Limits()
 
     @model_validator(mode="after")
@@ -211,6 +214,8 @@ class Scenario(BaseModel):
             if self.traffic is None:
                 raise ValueError("a traffic run needs the traffic settings")
             return self
+        if self.load and self.dataplane:
+            raise ValueError("full-load traffic and data-plane traffic use the same agent slots: choose one")
         if self.routers.mrt and self.dataplane:
             raise ValueError("data-plane traffic needs generated prefixes: MRT prefixes are real public "
                              "addresses (the DUT would forward test traffic towards them)")
@@ -244,6 +249,11 @@ PRESETS = {
         _P["establish"], _P["announce"], _P["steady"],
         {"type": "flap", "kind": "reset", "routers": 3, "down_s": 10, "duration_s": 60},
         _P["steady"], _P["teardown"]]},
+    # P7a (doc 12): AC1-AC6 in one report: 60 x 10k with a paced announce (so the send lag is
+    # measured), then 10 minutes steady; the UI also turns on full-load traffic at the AC2 rate
+    "acceptance": {"label": "Acceptance (AC1-AC6)", "phases": [
+        _P["establish"], {"type": "announce", "rate": 1000, "timeout_s": 300},
+        {"type": "steady", "duration_s": 620}, _P["teardown"]]},
     "full_ixp_day": {"label": "Full IXP day", "phases": [
         _P["establish"], _P["announce"], {"type": "steady", "duration_s": 120},
         {"type": "churn", "rate": 100, "mix": {"announce": 40, "withdraw": 40, "attr": 20},

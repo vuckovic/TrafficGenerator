@@ -222,3 +222,10 @@ The user tried a restyle modelled on a reference dashboard ("SELLO") on the bran
 - The routers card then shows "Prefixes from MRT: name, N peers · X prefixes" with **Use generated prefixes**; Routers (total) and Prefixes per router are locked to the import (N and the mean). Re‑run restores the import. The routers table shows each router's source peer next to its prefix count.
 - **Settings › Safety limits:** "Never import these networks from MRT" and "Allow MRT routes on hardware DUTs" (off by default).
 - Labels `mrt.*`, `settings.mrt_*`.
+
+## 19. Acceptance and full load, P7a (2026‑12‑11)
+
+- **Benchmark tab:** card "Full‑load traffic beside the run" (rate in Mbit/s L1, frame size, sink; every other node sends, CMNODE01 at 0.7 weight and never the sink). Preset **Acceptance (AC1–AC6)** sets 60 × 10 000, the paced announce, 620 s steady and the full load at 992 Mbit/s IMIX. Re‑run restores the card.
+- **Live:** the hero card adds "Full load: received Mbit/s · loss %".
+- **Report:** "Acceptance criteria (AC1–AC6)" under the verdict, one row per criterion with the evidence; a key‑figures row for the full load (steady L2, best 10 minutes, loss).
+- Labels `load.*`, `acc.*`, `scenario.preset.acceptance`.

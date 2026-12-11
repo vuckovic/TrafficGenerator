@@ -25,7 +25,7 @@ const el = (tag, attrs = {}, ...kids) => {
 
 const ROLES = ["route_server", "route_reflector", "router"];
 const PLATFORMS = [["mikrotik", "dut.platform.mikrotik"], ["cisco", "dut.platform.cisco"], ["bird-ssh", "dut.platform.bird"], ["frr", "dut.platform.frr"]];
-const PRESET_KEY = { quick_check: "quick", initial_convergence: "initial", throughput_knee: "knee", resilience: "resilience", full_ixp_day: "ixp_day" };
+const PRESET_KEY = { acceptance: "acceptance", quick_check: "quick", initial_convergence: "initial", throughput_knee: "knee", resilience: "resilience", full_ixp_day: "ixp_day" };
 const PHASE_TYPES = ["establish", "announce", "steady", "churn", "flap", "withdraw", "teardown"];
 const FLAP_KINDS = [["reset", "scenario.flap_type.reset"], ["silent", "scenario.flap_type.silent"], ["withdraw_all", "scenario.flap_type.mass_withdraw"]];
 const RUN_ACTIVE = ["created", "preparing", "running", "finishing"];
@@ -241,7 +241,7 @@ function pickDevice(name) {
 }
 
 function renderDut() {
-  renderDp();
+  renderDp(); renderLoad();
   const sel = $("device"); sel.innerHTML = "";
   for (const [name, p] of Object.entries(S.duts)) {
     const link = p.link_mbps >= 1000 ? `${p.link_mbps / 1000} Gb/s` : `${p.link_mbps} Mb/s`;
@@ -491,6 +491,10 @@ function loadScenario(sc, name) {
   $("runName").value = name || sc.name || "";
   const dp = sc.dataplane;
   $("dpOn").checked = !!dp;
+  const ld = sc.load;
+  $("ldOn").checked = !!ld;
+  if (ld) { renderLoad(); setv("ldRate", ld.rate_mbps); setv("ldSize", ld.size); setv("ldSink", ld.sink); }
+  renderLoad();
   if (dp) { setv("dpRate", dp.rate_mbps); setv("dpSize", dp.size); setv("dpDst", dp.dst_per_router); setv("dpSettle", dp.settle_s); }
   renderDp();
   S.phases = JSON.parse(JSON.stringify(sc.phases || [])); S.sel = 0; S.preset = "custom";
@@ -511,6 +515,36 @@ function pickPreset(key) {
   const p = S.presets[key];
   if (p) S.phases = JSON.parse(JSON.stringify(p.phases));
   S.sel = 0;
+  if (key === "acceptance") {   // P7a: AC1-AC6 in one report: 60 x 10k and full load at the AC2 rate
+    $("rPerNodeOn").checked = false; $("rTotal").value = 60; $("rPrefixes").value = 10000; renderPerNode(false);
+    $("dpOn").checked = false; renderDp();
+    $("ldOn").checked = true; $("ldRate").value = 992; $("ldSize").value = "imix"; renderLoad();
+  }
+}
+
+// ------------------------------------------------------------------ full load (P7a, AC6)
+function loadSinks() {
+  const names = S.cluster.length ? S.cluster.map((n) => n.node) : ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05", "CMNODE06"];
+  return names.filter((n) => n !== "CMNODE01");   // spec §10.2: never the controller node
+}
+function renderLoad() {
+  const on = $("ldOn").checked, sel = $("ldSink");
+  $("ldFields").hidden = !on; $("ldNote").hidden = !on;
+  const opts = loadSinks();
+  if (sel.options.length !== opts.length) {
+    const cur = sel.value || "CMNODE06"; sel.innerHTML = "";
+    opts.forEach((n) => sel.append(el("option", { value: n, text: n })));
+    sel.value = opts.includes(cur) ? cur : opts[opts.length - 1];
+  }
+  const names = S.cluster.length ? S.cluster.map((n) => n.node) : ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05", "CMNODE06"];
+  const senders = names.filter((n) => n !== sel.value);
+  if (on) $("ldNote").textContent = t("load.note", { senders: senders.join(", "), sink: sel.value });
+  return senders;
+}
+function loadSpec() {
+  if (!$("ldOn").checked) return null;
+  const senders = renderLoad();
+  return { senders, sink: $("ldSink").value, rate_mbps: Number($("ldRate").value) || 992, size: $("ldSize").value, ramp_up_s: 5 };
 }
 function phaseName(p) {
   return t({ establish: "scenario.phase.establish", announce: "scenario.phase.initial_load", steady: "scenario.phase.steady",
@@ -606,6 +640,8 @@ async function start() {
       routers: { total: intOr("rTotal", 60), prefixes: intOr("rPrefixes", 10000), per_update: intOr("rPerUpd", 0), seed: intOr("seed", 1), hold_time: intOr("rHold", 90), per_node: perNodeCounts(), mrt: mrtSource() },
       phases: S.phases,
     };
+    const ld = loadSpec();
+    if (ld) scenario.load = ld;   // P7a: full-load traffic beside the run
     if ($("dpOn").checked) {   // P6d: data-plane traffic through the DUT (router role)
       scenario.dataplane = { rate_mbps: Number($("dpRate").value) || 100, size: $("dpSize").value, dst_per_router: intOr("dpDst", 8), settle_s: intOr("dpSettle", 5) };
     }
@@ -773,6 +809,8 @@ function renderLive() {
    [t("chart.offered"), rates && rates.sent_s !== null ? num(rates.sent_s) + "/s" : "—"], [t("scenario.title"), ph]]
     .concat(tk && tk.dataplane && tk.dataplane.rx ? [[t("dp.live"), `${num(tk.dataplane.rx.l2_mbps, 1)} Mbit/s` +
       (tk.dataplane.loss_pct !== null && tk.dataplane.loss_pct !== undefined ? ` · ${num(tk.dataplane.loss_pct, 2)} %` : "")]] : [])
+    .concat(tk && tk.load && tk.load.rx ? [[t("load.live"), `${num(tk.load.rx.l2_mbps, 1)} Mbit/s` +
+      (tk.load.loss_pct !== null && tk.load.loss_pct !== undefined ? ` · ${num(tk.load.loss_pct, 2)} %` : "")]] : [])
     .forEach(([k, v]) => hs.append(el("span", {}, el("span", { class: "hs-k", text: k }), el("b", { text: v }))));
   // control-plane health (AC6)
   $("reserveLine").textContent = t("live.control_health.reserve", { cpu: "30 %", ram: num(4.8, 1) + " GB", bw: "20 Mbit/s" });
@@ -838,6 +876,8 @@ function wire() {
   $("rTotal").addEventListener("input", splitLine);
   $("rPerNodeOn").addEventListener("change", () => renderPerNode(true));
   $("dpOn").addEventListener("change", renderDp);
+  $("ldOn").addEventListener("change", renderLoad);
+  $("ldSink").addEventListener("change", renderLoad);
   $("dutIp").addEventListener("input", () => renderPerNode(false));
   $("preset").addEventListener("change", (e) => { if (e.target.value !== "custom") { pickPreset(e.target.value); renderScenario(); } });
   $("addPhase").addEventListener("click", addPhase);
