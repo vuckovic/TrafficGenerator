@@ -121,7 +121,36 @@ def mrt_quick(c: httpx.Client, quick: Scenario, routers: int) -> None:
           and info.get("v6_prefixes") == 1, f"MRT dump scanned ({m['state']}, {m.get('error')})")
     check(any(x["id"] == mid and x["peer_count"] == 14 for x in c.get("/api/mrt").json()["imports"]), "MRT import listed")
     bad = c.post("/api/mrt/fetch", json={"url": "file:///etc/passwd"})
-    check(bad.status_code == 422, "MRT download only from http(s)")
+    check(bad.status_code == 422 and "http(s) URL" in bad.text, f"MRT download only from http(s) ({bad.text[:120]})")
+    dl = c.post("/api/mrt/fetch", json={"url": "http://127.0.0.1:9/bview.gz"})
+    check(dl.status_code == 202 and dl.json()["state"] == "downloading", f"MRT download accepted ({dl.status_code} {dl.text[:120]})")
+    for _ in range(50):
+        m2 = c.get(f"/api/mrt/{dl.json()['id']}").json() if dl.status_code == 202 else {"state": "error"}
+        if m2["state"] == "error":
+            break
+        time.sleep(0.2)
+    check(m2["state"] == "error" and "download failed" in (m2.get("error") or ""), f"failed download reported ({m2.get('error')})")
+    if dl.status_code == 202:
+        c.delete(f"/api/mrt/{dl.json()['id']}")
+    # a real download: the same dump served over HTTP on loopback
+    import functools
+    import http.server
+    srv_dir = Path(tempfile.mkdtemp(prefix="tgen-mrt-http-"))
+    (srv_dir / "latest-bview.gz").write_bytes(mrt_dump())
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler,
+                                                                               directory=str(srv_dir)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    dl = c.post("/api/mrt/fetch", json={"url": f"http://127.0.0.1:{srv.server_port}/latest-bview.gz"})
+    for _ in range(100):
+        m3 = c.get(f"/api/mrt/{dl.json()['id']}").json() if dl.status_code == 202 else {"state": "error"}
+        if m3["state"] in ("ready", "error"):
+            break
+        time.sleep(0.2)
+    srv.shutdown()
+    check(m3["state"] == "ready" and m3["name"] == "latest-bview.gz" and len(m3["info"]["peers"]) == 14,
+          f"MRT downloaded on the controller and scanned ({m3['state']}, {m3.get('error')})")
+    if dl.status_code == 202:
+        c.delete(f"/api/mrt/{dl.json()['id']}")
     check(c.post(f"/api/mrt/{mid}/preview", json={"peers": [99]}).status_code == 422, "peer outside the table refused")
     top = sorted(info["peers"], key=lambda p: (-p["v4"], p["i"]))[:routers]
     peers = [p["i"] for p in top]
