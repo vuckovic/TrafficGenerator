@@ -1,6 +1,6 @@
 # 12 — P7 hardening and acceptance: plan
 
-Status: **proposed 2026‑12‑11**, waiting for answers to §5.
+Status: **approved 2026‑12‑11** (Q1–Q4 as recommended: P7a → P7c → P7b → P7d, P7e optional; AC6 full load = 60 × 10k against BIRD with 1 Gbit/s traffic into CMNODE06 at the same time; guide in English). **P7a built** (§6).
 
 Spec references: §2 acceptance criteria AC1–AC6, §10 safety, §14 milestone P7 ("hardening, user guide, validation on the real DUTs → final acceptance"), D4 (MRT; real AS paths deferred to P7 by Q3 of doc 11).
 
@@ -50,3 +50,16 @@ P1–P6 are closed. Evidence per acceptance criterion:
 - **Q2. AC6 full load:** (a) BGP 60 × 10k against BIRD on CMNODE06 in the route‑server role, with a traffic run into CMNODE06's sink **at the same time** (the engine would allow one BGP run plus one traffic run together) — recommended, it is the heaviest load the cluster can generate; or (b) one Router‑role run through the ASR‑920 at the scale its FIB holds, with data‑plane traffic at the rate it forwards.
 - **Q3. Real AS paths for MRT (P7e):** build it in P7 (useful if the paper compares DUT behaviour with Internet‑like paths), or leave it out?
 - **Q4. User guide language:** English only (recommended; the UI is already bilingual), or English and Serbian?
+
+## 6. P7a — what is built (agent 0.9.0, 2026‑12‑11)
+
+- **Full‑load traffic beside a BGP run** (scenario `load`, the same fields as a traffic run): the senders send into the sink from the moment every session is Established until teardown (or the end of the phases, or Stop). It uses the agents' traffic API like a traffic run, writes `load-send-*.json` / `load-sink-*.json`, and the report gets `report.load` (totals, per node, sink, AC2 rows) and two gate rows "full load: AC2 …". Not together with `dataplane` (they share the agents' traffic slots). This is the AC6 full load of Q2 (a): BGP 60 × 10k against BIRD on CMNODE06 and 992 Mbit/s IMIX into CMNODE06's sink.
+- **Clocks (AC5):** agent 0.9.0 has `GET /v1/clock` (µs time and `chronyc -c tracking`). The controller samples every agent at the start and the end of each BGP run: chrony's offset per node and its own, plus the offset to the controller from the fastest of 6 timed requests (± half its round trip). `meta.clock`, `report.clock`, an event per sample.
+- **Agent API latency:** the agent's HTTP server now sets TCP_NODELAY. Before, every reply waited about 40 ms (Nagle + delayed ACK on headers and body), on the cluster too; status and stats calls are now sub‑millisecond on the LAN.
+- **`report.acceptance`** on every BGP run: one row per AC1–AC6 with PASS / FAIL / INFO and the evidence (`controller/tgen_controller/acceptance.py`). INFO means the run cannot show it: AC2 needs the full load and ≥ 10 minutes, AC4 the target scale and a paced announce (send lag), AC6 the full load.
+- **Acceptance preset:** establish, announce at 1 000 prefixes/s per router (paced, so the send lag is measured), steady 620 s, teardown. In the UI it also sets 60 routers × 10 000 prefixes and turns on full‑load traffic at 992 Mbit/s IMIX into CMNODE06.
+- **UI:** a "Full‑load traffic beside the run" card under the data‑plane card (rate, frame size, sink; the other nodes send, CMNODE01 never sinks), a "Full load" figure in the live hero card, the acceptance table in the report, and a full‑load row in the key figures.
+
+**Tested here:** controller e2e 114 checks pass (now with the acceptance rows); a run with full load in network namespaces (3 agents, BIRD as router, 200 Mbit/s IMIX into the third node): 0 of 3.8 M frames lost, AC1/AC3/AC5/AC6 PASS, AC2/AC4 INFO (short run, small scale); agent unit tests 35/35; browser check of the card, the preset and the report section.
+
+**On the cluster (P7a "done when"):** rebuild the agents (0.9.0), deploy, then Benchmark tab: device BIRD on CMNODE06 (SSH host 192.168.100.16, user vuckovic), role Route server, preset **Acceptance (AC1–AC6)**, Start. About 12 minutes. The report's acceptance table should show six PASS rows.

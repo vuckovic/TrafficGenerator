@@ -91,6 +91,8 @@ All bodies are JSON. Times are ms since the Unix epoch.
 ```
 
 - **BGP stateless** (P6e, 2026‑12‑10): `traffic.mode: "bgp"`, `bgp_mix` [announce, withdraw, KEEPALIVE, OPEN, NOTIFICATION] % (default 70/20/8/1/1) and `bgp_per_update` (1–300, default 10) go to the senders as `send.mode`/`send.bgp`; everything else (sink, AC2/AC3 gate, report) is the same as a TCP/IP traffic run.
+- **`load`** (P7a, 2026‑12‑11, doc 12 §6): a `traffic` block (senders, sink, rate, size, …; `duration_s` ignored) that runs beside a BGP run from Established to teardown: the AC6 full load. `report.load` and gate rows "full load: AC2 …". Not with `dataplane`.
+- **`report.acceptance`** (P7a): AC1–AC6 rows on every BGP run; **`report.clock`** / `meta.clock`: chrony and measured offsets per node at the start and the end (agent 0.9.0 `/v1/clock`).
 - **`routers.mrt`** (P6f, 2026‑12‑11, doc 11 §11): `{"id": "m-…", "peers": [3, 17, …], "max_total": null, "max_per_router": 200000}`. The routers are the chosen peers of an imported MRT dump, in that order, and carry those peers' IPv4 prefixes; `total` becomes the number of peers and `prefixes` the mean per router. Not with `dataplane` (real public addresses). On a DUT whose adapter is not BIRD, FRR or Quagga the run needs the safety limit `mrt_on_hardware`; `mrt_exclude` adds networks that are never imported.
 - **`dataplane` block on a BGP run** (P6d, 2026‑12‑10, doc 11 §9): data‑plane traffic through the DUT, Router role only.
 ```json
