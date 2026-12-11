@@ -24,6 +24,7 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 
 const ROLES = ["route_server", "route_reflector", "router"];
+const DEFAULT_USER = { mikrotik: "admin", cisco: "admin", "bird-ssh": "root", frr: "root" };   // tools/tgen/dut ADAPTERS
 const PLATFORMS = [["mikrotik", "dut.platform.mikrotik"], ["cisco", "dut.platform.cisco"], ["bird-ssh", "dut.platform.bird"], ["frr", "dut.platform.frr"]];
 const PRESET_KEY = { acceptance: "acceptance", quick_check: "quick", initial_convergence: "initial", throughput_knee: "knee", resilience: "resilience", full_ixp_day: "ixp_day" };
 const PHASE_TYPES = ["establish", "announce", "steady", "churn", "flap", "withdraw", "teardown"];
@@ -262,6 +263,8 @@ function renderDut() {
     el("input", { type: "radio", name: "plat", checked: id === S.platform, onchange: () => { S.platform = id; renderDut(); } }), t(key))));
   const notes = { mikrotik: ["dutcfg.note.rs_mikrotik"], cisco: ["dutcfg.note.rs_cisco", "dutcfg.note.running_only"], "bird-ssh": ["dutcfg.bird_include.tip"], frr: ["dutcfg.note.quagga"] };
   $("platNote").textContent = (notes[S.platform] || []).map((k) => t(k)).join(" ");
+  // P7c: show which SSH user an empty field means (the adapter default)
+  $("sshUser").placeholder = t("dutcfg.user.default", { user: DEFAULT_USER[S.platform] || "root" });
   $$("[data-only]").forEach((f) => {
     const o = f.dataset.only;
     f.hidden = !(o === "cisco" ? S.platform === "cisco" : o === "linux" ? ["bird-ssh", "frr"].includes(S.platform) : o === "bird" ? S.platform === "bird-ssh" : true);

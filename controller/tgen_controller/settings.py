@@ -52,6 +52,11 @@ def load(path: str | os.PathLike | None = None) -> Settings:
     data_dir = Path(raw.get("data_dir") or os.environ.get("TGEN_DATA_DIR", "/var/lib/tgen"))
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "runs").mkdir(exist_ok=True)
+    # P7c: DUT host keys live under the data directory; the service's home (/opt/tgen)
+    # is read-only, so ssh could not create ~/.ssh there ("Read-only file system").
+    ssh_dir = data_dir / "ssh"
+    ssh_dir.mkdir(mode=0o700, exist_ok=True)
+    os.environ.setdefault("TGEN_SSH_KNOWN_HOSTS", str(ssh_dir / "known_hosts"))
 
     # session signing key: generated once, kept next to the database
     key_file = Path(raw.get("secret_file") or data_dir / "session.key")

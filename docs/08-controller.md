@@ -28,6 +28,7 @@ Spec references: architecture §3, scenario §5, controller §10, CMNODE01 reser
 - **API access:** every endpoint except `/api/health` and `/api/login` needs the session.
 - **DUT passwords** are passed with the request that needs them (test, push, run). They are kept in memory for that run only, never written to disk or the database.
 - **Agents:** reached on the management network with the shared token (`/etc/tgen/agent.token`, doc 07).
+- **P7c (doc 12 §7):** a password change ends every other session; the WebSocket is refused from another origin; the controller sends CSP and framing headers itself; uploads are capped while reading; MRT downloads go only to public addresses; DUT host keys are kept in `/var/lib/tgen/ssh/known_hosts`.
 
 ## 3. API
 
@@ -51,6 +52,7 @@ All bodies are JSON. Times are ms since the Unix epoch.
 | `GET /api/runs/{id}/report.csv` · `PUT /api/runs/{id}/notes {notes}` · `POST /api/runs/{id}/regenerate` | report export, notes (X5), analysis again (X6) — P3c‑3 |
 | `POST /api/password {current, new}` | change the admin password (S6); the hash is kept in the database, `tgen-controller set-password` resets it |
 | `GET/PUT /api/settings/limits` | safety limits (S3): max routers (180), max prefixes in total (2 000 000), max duration (controller.toml, 3600 s), max data rate (1000 Mb/s, used from P6), DUT subnet allow‑list; `422` for a run above a limit |
+| `GET /api/settings/storage` · `POST /api/settings/storage/prune` · `PUT /api/runs/{id}/pin {pinned}` | retention (P7c): usage of the data directory, clean‑up now, pin a run so it is never deleted; limits `keep_runs`, `keep_runs_gb`, `keep_mrt` in the safety limits |
 | `POST /api/nodes/{name}/restart` | restart that node's agent (S1, agent 0.4.2); `409` during a run or scheme |
 | `GET /api/mrt` · `POST /api/mrt?name=` (raw body) · `POST /api/mrt/fetch {url}` · `GET /api/mrt/{id}` · `DELETE /api/mrt/{id}` | MRT RIB dumps (P6f, doc 11 §11): upload (streamed, ≤ 4 GB) or download on the controller, then a background scan; `state` receiving → downloading → scanning → ready / error, with `progress` and, when ready, `info` (format, collector, view, time, IPv4/IPv6 counts, peers with their counts) |
 | `POST /api/mrt/{id}/preview {peers, max_total?, max_per_router?, seed?}` | prefixes per router after duplicates, lab subnets, reserved ranges and caps (`counts`, `stats`, `routers`, `cap`); the run reuses this selection |
@@ -198,7 +200,8 @@ The run's maxima are stored with it, and shown in M6 and in the report header.
 - **`deploy/systemd/tgen-controller.service`** (§10.2 settings): `CPUWeight=1000`, `MemoryMin=4.8G`, `OOMScoreAdjust=-500`, `Nice=-5`; user `tgen`.
 - **`tgen-agent.service` on every node** (doc 07), installed by the Ansible playbook: user `tgen`, the shared token copied from CMNODE01, cgroup limits on CMNODE01.
 - **Caddy:** `bgp.elfak.net { reverse_proxy 127.0.0.1:8080 }`.
-- **Python packages:** Debian packages (`python3-fastapi`, `python3-uvicorn`, `python3-httpx`, `python3-pydantic`, `python3-websockets`, `python3-netmiko`); no pip on the nodes.
+- **Python packages:** Debian packages (`python3-fastapi`, `python3-uvicorn`, `python3-httpx`, `python3-pydantic`, `python3-websockets`, `python3-netmiko`); no pip on the nodes. The versions of the passing acceptance run are in `controller/tgen_controller/tested-versions.json`; others give a warning at start‑up (P7c).
+- **Backup:** `sudo tgen-controller backup [FILE] [--no-mrt]`, `sudo tgen-controller restore FILE` (doc 12 §7).
 
 ## 9. Tests
 

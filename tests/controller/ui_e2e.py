@@ -99,8 +99,10 @@ def main() -> int:
 
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
-            b = p.chromium.launch()
-            ctx = b.new_context(viewport={"width": 1440, "height": 1000}, locale="en-GB")
+            b = p.chromium.launch(executable_path=os.environ.get("TGEN_CHROMIUM") or None)
+            # Playwright's wait_for_function evaluates strings, which the page's CSP (P7c) forbids;
+            # the CSP itself is checked at the end in a context without the bypass
+            ctx = b.new_context(viewport={"width": 1440, "height": 1000}, locale="en-GB", bypass_csp=True)
             pg = ctx.new_page()
             errors: list[str] = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -387,16 +389,24 @@ def main() -> int:
             pg.wait_for_selector("[data-view=benchmark]:not([hidden])")
             check(pg.input_value("#runName") == "ui quick check" and pg.input_value("#rTotal") == str(ROUTERS) and pg.input_value("#device") == "custom", "H3 re-run loads the configuration")
             check("8 s" in pg.inner_text("#phases"), "re-run keeps the phases")
+            ph = pg.get_attribute("#sshUser", "placeholder") or ""
+            check(ph.startswith("default: "), f"P7c the SSH user field shows the default ({ph})")
             pg.click("#tabs a[data-tab=history]"); pg.wait_for_selector("#hisBody tr")
             before = pg.locator("#hisBody tr").count()
             pg.once("dialog", lambda d: d.accept())
             pg.locator("#hisBody tr", has_text="ui quick check").locator("button", has_text="Delete run").click()
             pg.wait_for_function(f"document.querySelectorAll('#hisBody tr').length === {before - 1}")
             check(True, "H5 delete with confirmation")
+            pin = pg.locator("#hisBody tr").first.locator("button", has_text="Pin")
+            pin.click()
+            pg.wait_for_function("[...document.querySelectorAll('#hisBody tr button')].some((b) => b.textContent === 'Pinned')")
+            check(True, "P7c pin a run")
             pg.click("#tabs a[data-tab=settings]")
             pg.wait_for_function("document.querySelectorAll('#nodesBody tr').length === 6 && document.getElementById('limRouters').value !== ''")
-            check(" GB" in pg.inner_text("#nodesBody") and "0.4.2" in pg.inner_text("#nodesBody"), "S1 node status with memory and agent 0.4.2")
+            check(" GB" in pg.inner_text("#nodesBody") and re.search(r"\b\d+\.\d+\.\d+\b", pg.inner_text("#nodesBody")), "S1 node status with memory and agent version")
             check(pg.locator("#nodesBody button", has_text="Restart agent").count() == 6, "S1 restart buttons")
+            pg.wait_for_function("document.getElementById('stoUsage').textContent.includes('pinned')")
+            check("1 pinned" in pg.inner_text("#stoUsage") and pg.input_value("#keepGb") == "10", f"P7c storage: {pg.inner_text('#stoUsage')}")
             pg.fill("#limRouters", "5"); pg.click("#limSave")
             pg.wait_for_function("document.getElementById('limMsg').textContent === 'Saved.'")
             r = httpx.post(base + "/api/runs", json={"scenario": sc.model_dump()}, cookies={"tgen_session": ctx.cookies()[0]["value"]})
@@ -445,6 +455,17 @@ def main() -> int:
             pg.wait_for_function("document.querySelectorAll('#nodesBody tr').length === 6")
             check(True, "Nodes & settings shows 6 nodes")
             check(not errors, "no browser errors: " + "; ".join(errors[:3]))
+            print("content security policy (P7c)", flush=True)
+            cc = b.new_context(viewport={"width": 1440, "height": 1000}, locale="en-GB")
+            cc.add_cookies([{"name": "tgen_session", "value": ctx.cookies()[0]["value"], "url": base}])
+            cp = cc.new_page()
+            csp_err: list[str] = []
+            cp.on("console", lambda m: csp_err.append(m.text) if "Content Security Policy" in m.text else None)
+            cp.on("pageerror", lambda e: csp_err.append(str(e)))
+            for tab in ("benchmark", "scheme", "traffic", "history", "reports", "logs", "settings"):
+                cp.goto(base + "/#" + tab); cp.wait_for_timeout(1500)
+            live = cp.evaluate("document.getElementById('app') && !document.getElementById('app').hidden")
+            check(live and not csp_err, f"every tab loads under the CSP ({'; '.join(csp_err[:2]) or 'no violations'})")
             b.close()
     finally:
         for p in procs:

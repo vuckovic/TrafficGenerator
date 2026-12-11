@@ -89,5 +89,19 @@ def acceptance(rep: dict, meta: dict, results: list[dict], health_max: dict, con
     rows.append(_row("AC6", "UI p95 < 500 ms, live delay < 2 s, CMNODE01 <= 70 % CPU and 11.2 GB, under full load",
                      ok6 if (ok6 is False or full) else None,
                      f"API p95 max {api} ms, live delay max {ws} ms, {controller_node} CPU p95 {c1cpu} %, "
-                     f"generator RSS {rss:.0f} MB" + ("" if full else "; not under full load (no full-load traffic)")))
+                     f"generator RSS {rss:.0f} MB" + _peaks(health_max)
+                     + ("" if full else "; not under full load (no full-load traffic)")))
     return rows
+
+
+def _peaks(h: dict) -> str:
+    """P7c: controller process CPU and event-loop lag peaks with their time in the run (INFO only)."""
+    out = []
+    if h.get("cpu_pct") is not None:
+        out.append(f"controller process CPU peak {h['cpu_pct']:.0f} %" +
+                   (f" at {h['cpu_pct_at_s']:.0f} s" if h.get("cpu_pct_at_s") is not None else ""))
+    if h.get("loop_lag_ms") is not None:
+        out.append(f"loop lag peak {h['loop_lag_ms']:.0f} ms" +
+                   (f" at {h['loop_lag_ms_at_s']:.0f} s" if h.get("loop_lag_ms_at_s") is not None else ""))
+    return ("; " + ", ".join(out)) if out else ""
+

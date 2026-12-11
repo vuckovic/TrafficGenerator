@@ -35,6 +35,8 @@ class Store:
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(runs)")}
         if "notes" not in cols:                       # P3c-3: report notes (X5)
             self.db.execute("ALTER TABLE runs ADD COLUMN notes TEXT")
+        if "pinned" not in cols:                      # P7c: retention never deletes a pinned run
+            self.db.execute("ALTER TABLE runs ADD COLUMN pinned INTEGER DEFAULT 0")
         self.lock = threading.Lock()
 
     def _x(self, sql: str, args=()):
@@ -57,6 +59,9 @@ class Store:
 
     def runs(self, limit: int = 50) -> list[dict]:
         return [_run(r) for r in self._x("SELECT * FROM runs ORDER BY created_ms DESC LIMIT ?", (limit,))]
+
+    def pin(self, rid: str, pinned: bool) -> None:
+        self._x("UPDATE runs SET pinned=? WHERE id=?", (1 if pinned else 0, rid))
 
     def delete_run(self, rid: str) -> None:
         for t in ("runs", "phases", "events", "ticks"):
@@ -127,4 +132,5 @@ def _run(r: sqlite3.Row) -> dict:
     d = dict(r)
     for k in ("scenario", "dut", "summary"):
         d[k] = json.loads(d[k]) if d.get(k) else None
+    d["pinned"] = bool(d.get("pinned"))
     return d

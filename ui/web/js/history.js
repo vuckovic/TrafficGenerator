@@ -113,9 +113,16 @@ export function renderHistory() {
         el("a", { class: "btn btn-sm", href: `#reports/${r.id}`, style: "display:inline-flex;align-items:center;text-decoration:none", text: t("history.open") }),
         el("button", { class: "btn btn-sm", type: "button", title: t("history.rerun.tip"), text: t("history.rerun"), disabled: !r.scenario || null,
           onclick: () => H.ctx.rerun(r) }),
+        el("button", { class: "btn btn-sm" + (r.pinned ? " on" : ""), type: "button", title: t("history.pin.tip"), "aria-pressed": r.pinned ? "true" : "false",
+          text: r.pinned ? t("history.pinned") : t("history.pin"), onclick: () => pin(r) }),
         el("button", { class: "btn btn-sm", type: "button", text: t("history.delete"), disabled: active || null, style: "color:#E0393E",
           onclick: () => del(r) })))));
   });
+}
+
+async function pin(r) {   // P7c: retention never deletes a pinned run
+  try { const x = await api("PUT", `/api/runs/${r.id}/pin`, { pinned: !r.pinned }); r.pinned = x.pinned; renderHistory(); }
+  catch (e) { window.alert(e.message); }
 }
 
 async function del(r) {

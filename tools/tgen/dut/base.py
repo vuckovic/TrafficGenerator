@@ -24,6 +24,17 @@ from pathlib import Path
 
 TAG = "tgen"
 SSH_OPTS = ["-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR"]
+# P7c: where DUT host keys are kept. The controller runs with a read-only home
+# (/opt/tgen, ProtectSystem=strict) and points this at /var/lib/tgen/ssh/known_hosts.
+KNOWN_HOSTS_ENV = "TGEN_SSH_KNOWN_HOSTS"
+
+
+def ssh_opts() -> list[str]:
+    opts = list(SSH_OPTS)
+    kh = os.environ.get(KNOWN_HOSTS_ENV)
+    if kh:
+        opts += ["-o", f"UserKnownHostsFile={kh}"]
+    return opts
 
 
 class DutError(RuntimeError):
@@ -44,6 +55,7 @@ class Dut:
         self.opts = opts
         self.notes: list[str] = []      # things the run log should mention (e.g. a one-time change)
         self.call_timeout: float | None = None   # caps every call's timeout (set short for polling)
+        self.user_is_default = False    # set by make() when no user was given (P7c: named in errors)
 
     # ------------------------------------------------------------- transport
     def ask_password_if_needed(self) -> None:
@@ -57,7 +69,7 @@ class Dut:
         if self.password:
             env["SSHPASS"] = self.password
             pre = ["sshpass", "-e"]
-        opts = list(SSH_OPTS)
+        opts = ssh_opts()
         if not self.password:
             opts += ["-o", "BatchMode=yes"]
         if self.key:
@@ -86,18 +98,30 @@ class Dut:
             raise DutError(f"{self.host}: {what} timed out after {timeout:.0f} s (DUT not answering)") from None
         return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
+    def _auth_hint(self, text: str) -> str:
+        """P7c: say which user was tried when the login is refused, and that it was the
+        platform default when the form left the user empty (seen: BIRD -> root -> refused)."""
+        if "Permission denied" not in text and "Authentication failed" not in text:
+            return ""
+        hint = f" (SSH user {self.user!r}"
+        if self.user_is_default:
+            hint += f", the default for {self.platform} because the user field was empty: enter the SSH user in the DUT form"
+        return hint + ")"
+
     def run(self, command: str, timeout: float = 60, check: bool = True) -> str:
         base, env = self._ssh_base()
         r = self._exec([*base, f"{self.user}@{self.host}", command], env, timeout, f"`{command[:60]}`")
         if check and r.returncode != 0:
-            raise DutError(f"{self.host}: `{command[:80]}` failed: {(r.stderr or r.stdout).strip()[-300:]}")
+            msg = (r.stderr or r.stdout).strip()[-300:]
+            raise DutError(f"{self.host}: `{command[:80]}` failed: {msg}{self._auth_hint(msg)}")
         return r.stdout
 
     def upload(self, local: Path, remote: str) -> None:
         base, env = self._ssh_base("scp")
         r = self._exec([*base, "-q", str(local), f"{self.user}@{self.host}:{remote}"], env, 60, "upload")
         if r.returncode != 0:
-            raise DutError(f"{self.host}: upload failed: {r.stderr.strip()[-300:]}")
+            msg = r.stderr.strip()[-300:]
+            raise DutError(f"{self.host}: upload failed: {msg}{self._auth_hint(msg)}")
 
     # ------------------------------------------------------------- interface
     def resources(self) -> dict:

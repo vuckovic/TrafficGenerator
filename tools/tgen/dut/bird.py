@@ -65,6 +65,8 @@ class Bird(LinuxDut):
             f"  local {dut_ip} as {dut_asn};",
             "  passive on;",
             f"  hold time {hold_time};",
+            # P7c: session up/down lines for the DUT log (L1-L4); without it BIRD logs only notifications
+            "  debug { states };",
             f"  {ROLE_LINES[role]}" if ROLE_LINES[role] else "",
             "  multihop 2;" if self.opts.get("multihop") else "",
             f"  ipv4 {{ import all; export all;{nh} }};",

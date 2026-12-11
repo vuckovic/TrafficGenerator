@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""tgen-controller: serve | set-password.
+"""tgen-controller: serve | set-password | backup | restore | versions.
 
   python3 -m tgen_controller serve [--host 127.0.0.1] [--port 8080]
   python3 -m tgen_controller set-password        # asks twice, writes the scrypt hash to controller.toml
+  python3 -m tgen_controller backup [FILE] [--no-mrt]
+  python3 -m tgen_controller restore FILE [--force]   # controller stopped
 """
 from __future__ import annotations
 
@@ -37,7 +39,9 @@ def set_password(config: Path) -> int:
     try:   # a password changed in the web page (S6) is kept in the database: this one replaces it
         from .settings import load
         from .store import Store
-        Store(load(config).db_path).set_setting("password_hash", None)
+        st = Store(load(config).db_path)
+        st.set_setting("password_hash", None)
+        st.set_setting("session_epoch", int(st.setting("session_epoch", 0) or 0) + 1)   # P7c: old sessions end
     except Exception as e:  # noqa: BLE001
         print(f"note: could not reset the password saved from the web page ({e})", file=sys.stderr)
     print(f"password set in {config}; restart tgen-controller to apply")
@@ -54,9 +58,28 @@ def main() -> int:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8080)
     sub.add_parser("set-password")
+    b = sub.add_parser("backup", help="runs, MRT dumps, database and configuration into one .tar.gz")
+    b.add_argument("file", nargs="?", help="default /var/backups/tgen-<time>.tar.gz")
+    b.add_argument("--no-mrt", action="store_true", help="leave the MRT dumps out (they can be large)")
+    r = sub.add_parser("restore", help="put a backup back (stop the controller first)")
+    r.add_argument("file")
+    r.add_argument("--force", action="store_true", help="also replace controller.toml when it differs")
+    sub.add_parser("versions", help="installed package versions and the check against the tested ones")
     a = ap.parse_args()
     if a.cmd == "set-password":
         return set_password(Path(a.config))
+    if a.cmd == "versions":
+        import json
+        import time
+        from .versions import check, installed
+        have = installed()
+        print(json.dumps({"recorded": time.strftime("%Y-%m-%d"), "packages": have}, indent=1))
+        for w in check(have):
+            print("warning:", w, file=sys.stderr)
+        return 0
+    if a.cmd in ("backup", "restore"):
+        from .backup import main_backup, main_restore
+        return (main_backup if a.cmd == "backup" else main_restore)(a, Path(a.config))
     import uvicorn
 
     from .app import create_app
