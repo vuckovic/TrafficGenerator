@@ -1,0 +1,225 @@
+# TrafficGenerator user guide
+
+TrafficGenerator emulates up to 600 BGP routers and up to 1 Gbit/s of crafted traffic on a six-node Raspberry Pi CM5 cluster (DeskPi Super6C). It benchmarks a device under test (DUT), such as a router or a route server: how fast it takes in and passes on routes, how it behaves when sessions flap, and what happens to traffic through it meanwhile.
+
+This guide is for the person who runs it. The design and the measurements are described in `docs/03`–`docs/13`.
+
+Contents: 1 Install and update · 2 First login · 3 The tabs · 4 Running a benchmark · 5 Traffic runs · 6 MRT import · 7 Test scheme · 8 Reading a report · 9 Safety limits · 10 Backup, storage and versions · 11 Troubleshooting
+
+---
+
+## 1. Install and update
+
+The cluster is CMNODE01–CMNODE06: management addresses 192.168.100.11–16 on `eth0`, test addresses 10.100.0.11–16. CMNODE01 is the control node. It runs the controller, the web interface and Ansible, and drives the other nodes over SSH.
+
+**First install** (once, on CMNODE01, as your own user):
+
+```bash
+git clone https://github.com/vuckovic/TrafficGenerator.git ~/TrafficGenerator
+bash ~/TrafficGenerator/deploy/controller-bootstrap.sh            # SSH keys to all nodes, node checks
+bash ~/TrafficGenerator/deploy/controller-bootstrap.sh --install --test
+cmake -S ~/TrafficGenerator/agent -B ~/TrafficGenerator/agent/build -DCMAKE_BUILD_TYPE=Release
+cmake --build ~/TrafficGenerator/agent/build -j4
+cd ~/TrafficGenerator/deploy/ansible && ansible-playbook services.yml -e ansible_user=$USER -K
+sudo -u tgen tgen-controller set-password                          # the admin password for the web interface
+```
+
+`services.yml` installs the agent on all six nodes and the controller, Caddy (HTTPS) and the Debian packages on CMNODE01. Run it from `deploy/ansible`. It asks for your sudo password (`-K`).
+
+**Update** (after a change is merged to `main`):
+
+```bash
+cd ~/TrafficGenerator && git pull
+# only when agent/ changed (the release note says "needs agent rebuild"):
+cmake -S agent -B agent/build -DCMAKE_BUILD_TYPE=Release && cmake --build agent/build -j4
+cd deploy/ansible && ansible-playbook services.yml -e ansible_user=$USER -K
+```
+
+Then reload the page in the browser with **Ctrl+Shift+R**, so that no old scripts stay cached.
+
+**Devices under test** are listed in `deploy/duts.example.toml`. To change one, copy it to `deploy/duts.toml` and edit that file: it then takes precedence and is not overwritten by `git pull`. Run the playbook again afterwards.
+
+## 2. First login
+
+Open **https://bgp.elfak.net:8443** (from the lab: the same address; Caddy holds the Let's Encrypt certificate). Log in with the admin password.
+
+![Login](user-guide/login.png)
+
+- The session lasts 12 hours. Changing the password ends all other sessions.
+- Five wrong passwords from one address within 15 minutes block that address for 15 minutes.
+- The flag in the top-right corner switches between English and Serbian (Cyrillic).
+
+## 3. The tabs
+
+| Tab | What it is for |
+|---|---|
+| **Benchmark** | One BGP run against a DUT: device, routers, scenario, optional traffic. The live view appears here while a run is active. |
+| **Test scheme** | The standard measurement series (connection test, smoke, rate series, scale) on one or more devices, one after another, with a comparison and a knee chart. |
+| **Traffic** | A traffic-only run (TCP/IP or BGP stateless) from chosen senders into a sink node, e.g. the AC2 1 Gbit/s test. |
+| **Reports** | The report of a finished run: verdict, key figures, figures F1–F12, export. |
+| **DUT logs** | The DUT's own log lines for a run, aligned to our timeline. |
+| **History** | Every run: open the report, re-run with the same settings, pin, delete. |
+| **Nodes & settings** | Node status, restart an agent, safety limits, storage, password. |
+
+Only one run (or scheme) is active at a time. The top bar shows its state (IDLE, RUNNING, STOPPED) and the **Stop** button. Stop ends a run within about one second: every emulated router closes its session, the DUT configuration is removed and the report is still written.
+
+## 4. Running a benchmark
+
+![Benchmark tab](user-guide/benchmark.png)
+
+### 4.1 Device under test
+
+1. **Device:** pick one from the list (from `duts.toml`), or *Custom (enter by hand)*.
+2. **DUT role:**
+   - **Route server:** passes routes on unchanged. BIRD can do this; IOS needs the Route Server feature.
+   - **Route reflector:** iBGP.
+   - **Router:** adds its own AS and itself as next hop. Use this role for data-plane traffic and for the MikroTik, which cannot act as a transparent route server.
+3. **DUT configuration** card:
+   - **Platform:** MikroTik RouterOS 7, Cisco IOS / IOS-XE, BIRD 2/3 or Quagga/FRR.
+   - **SSH address:** the management address, e.g. 192.168.100.16 for BIRD on CMNODE06. The DUT IP above is the test address the routers peer with, e.g. 10.100.0.16.
+   - **User:** the field shows the platform's default (`admin` or `root`) when it is empty. Fill in your own user when the default is not allowed to log in; for BIRD on CMNODE06 that is `vuckovic`.
+   - **Password:** asked for at Start, used for this run only, never stored.
+   - **Enable secret:** Cisco only, if your user is not at privilege 15.
+4. **Configure the DUT before each run** (on by default): the controller adds one passive BGP neighbour per emulated router over SSH before the run, and removes exactly those afterwards (everything is tagged `tgen`). Cisco changes go to the running configuration only.
+5. The buttons **Test connection**, **Preview config**, **Push now**, **Remove** and **Status** do the same steps by hand. Use Test connection before the first run on a new device.
+
+### 4.2 Emulated routers
+
+- **Routers (total)** and **Prefixes per router.** The controller spreads the routers over the nodes (CMNODE01 at weight 0.7, the DUT's own node gets none). *Set routers per node* fixes the split by hand.
+- **Prefixes per UPDATE** (0 = as many as fit), **Seed** (the same seed gives the same prefixes), **Hold time.**
+- **Import MRT…** replaces the generated prefixes with real ones from a RIB dump (section 6).
+- The route limit of the device (from `duts.toml`, or *Route limit* in the form) is checked before the run: routers × prefixes must fit.
+
+### 4.3 Scenario
+
+Pick a **preset**, then adjust the phases if needed:
+
+| Preset | Phases | Use |
+|---|---|---|
+| **Quick check** | establish, announce, steady 60 s, teardown | first run on a device; does everything arrive? |
+| **Initial convergence** | establish, announce, teardown | time to full tables |
+| **Throughput knee** | establish, announce, churn 600 s, teardown | sustained update load |
+| **Resilience** | establish, announce, steady, flap (3 routers reset for 10 s), steady, teardown | recovery after session loss; use it with data-plane traffic |
+| **Acceptance (AC1–AC6)** | establish, paced announce 1 000/s per router, steady 620 s, teardown; sets 60 × 10 000 and the full load | the acceptance test (BIRD on CMNODE06, Route server) |
+| **Full IXP day** | churn, flaps, steady | a long mixed run |
+
+### 4.4 Traffic during a BGP run (optional)
+
+- **Send data-plane traffic through the DUT** (Router role): traffic from every router's node to the prefixes it announces, through the DUT.
+  - Settings: rate (Mbit/s L1), frame size (IMIX, 64, 512 or 1518 B), destinations per router, and the baseline time before the next phase.
+  - Rate guide: the ASR-920 is fine at 100–200 Mbit/s; use 10 Mbit/s for the MikroTik (it forwards in software) and for the 1841 (100 Mb/s port).
+  - For the run, the DUT gets a discard route for 10.0.0.0/8 (Null0 on Cisco, a blackhole on MikroTik) and ICMP redirects off. Both are removed afterwards. They keep traffic to withdrawn prefixes from leaking out through the DUT's default route.
+  - **Turn the switch on after choosing the device and preset, and check it is still on before Start.** A Re-run of a run that had no traffic leaves it off.
+- **Full-load traffic beside the run:** crafted traffic from every other node into a sink node while the BGP run is active (AC6). It does not go through the DUT.
+
+### 4.5 Start and the live view
+
+Press **Start run** and enter the password. The live view shows:
+- sessions;
+- initial convergence;
+- propagation latency (p50/p99) against the offered load;
+- the DUT's output and CPU/memory;
+- generator health per node;
+- control-plane health (API delay, live delay);
+- data-plane or full-load figures when on;
+- the events list.
+
+When the run ends, the strip at the top links to the report.
+
+## 5. Traffic runs
+
+The **Traffic** tab runs traffic without BGP sessions.
+
+- Presets: smoke (190 Mbit/s, 60 s), **AC2 IMIX** (992 Mbit/s L1, 11 min), AC2 1518 B, 64 B at 300 kpps, BGP stateless smoke, **AC2 BGP stateless**.
+- **Senders and sink:** CMNODE06 is the usual sink, and CMNODE01 is never offered as one.
+- **Traffic type:** TCP/IP (frame size, protocol mix, flows, DSCP, TTL, ports, burst shape) or **BGP stateless** (UPDATE/WITHDRAW/KEEPALIVE mix, prefixes per UPDATE).
+- The report shows sent and received rates, loss, the best 10-minute window, latency at the sink and CPU per node, with the AC2/AC3 verdict. AC2 is 940 Mbit/s L2 over 10 minutes with less than 0.1 % loss.
+
+## 6. MRT import (real routing tables)
+
+**Import MRT…** next to *Emulated routers*:
+1. **Upload file…** or give a URL, e.g. `https://data.ris.ripe.net/rrc00/latest-bview.gz`. The controller downloads only from public addresses.
+2. The scan runs on the controller. Then pick the peers (*Pick the largest* takes the N biggest) and caps for total and per router.
+3. **Preview** shows what each router gets and what was left out: duplicates, lab subnets, reserved ranges, very short prefixes.
+4. Click **Use these routes**.
+
+MRT prefixes are real public addresses. They are refused together with data-plane traffic, and on hardware DUTs unless *Allow MRT routes on hardware DUTs* is on in the safety limits.
+
+## 7. Test scheme
+
+![Test scheme](user-guide/scheme.png)
+
+1. **Devices:** tick the devices (they run in the order shown) and type each one's SSH password. *Connection* turns green when the login works.
+2. **Sizes** shows what each step uses, from `duts.toml`: smoke size, rate-series size and rates, MRAI variants, scale ladder.
+3. **Steps:**
+   - Connection test;
+   - Smoke (one run at max rate);
+   - Rate series (paced runs from the lowest rate up until the knee; on Cisco once with the device's own MRAI and once with MRAI 0);
+   - Scale (larger and larger tables until one fails).
+4. **Pause between runs** (30 s) and **Stop on failure** (a failed connection test or smoke skips the rest of that device).
+5. **Start scheme.** The estimate gives the expected duration (one to two hours for all three lab devices). Don't log in to the DUTs while it runs: the MikroTik's CPU is small.
+
+The result is a **comparison table** (sustainable rate, knee, deliveries/s, largest scale), exportable as CSV or Markdown, and a **knee chart** (delivered against offered, log/log). The knee is where the DUT falls behind: its output drops below 90 % of what is offered, or routes are still missing more than 5 s plus the device's MRAI after the last send.
+
+## 8. Reading a report
+
+![Report](user-guide/report.png)
+
+- **Verdict table:** PASS / FAIL / INFO per check (sessions, convergence, missing/extra routes, resets, attributes for the role, send lag, node CPU, DUT log, data plane, F11). INFO means the check is reported but cannot fail, e.g. attributes on a real device.
+- **Acceptance criteria (AC1–AC6)** on every BGP run. INFO when the run cannot show a criterion; for example, AC2 needs the full load for 10 minutes.
+- **Key figures:** convergence, latency p50/p99, DUT output (prefixes/s, prefixes per UPDATE), correctness counts, controller health and its peaks.
+- **Figures F1–F12:** sessions, convergence per receiver, latency CDF, latency over time, DUT output, CPU per node, DUT CPU/memory, port counters (SNMP), and **F11**: packets per second to each flapped router during a flap. F11 shows the blackhole time, the convergence back to ≥ 99 %, and the collateral loss on the other routers.
+- **Notes, Export** (CSV, JSON, PDF, HTML) and **Regenerate** (re-runs the analysis, e.g. after a DUT log was uploaded).
+- **DUT logs** tab: the device's BGP lines aligned to our clock. The offset is found automatically; a time zone such as CET is read from the time stamp. It also flags unexpected session downs and whether the device's up/down counts agree with ours.
+
+Common readings:
+- **Missing 0, extra 0** is the main correctness result.
+- **looped_rx** on Cisco is normal: IOS sends a router's own routes back to it, and the router drops them.
+- **Convergence ≈ 30 s on a Cisco** is its default MRAI (advertisement interval), not slowness. Run with MRAI 0 to see the device's own speed.
+- **MikroTik** (RouterOS 7) holds every update for about 15–26 s and sends about 1 050 prefixes/s at most (see doc 13).
+
+## 9. Safety limits
+
+**Nodes & settings › Safety limits** are checked before every run and scheme step. A run above a limit is refused with the reason.
+- Max routers (180) and max prefixes in total (2 000 000).
+- Max duration (3 600 s; `max_duration_s` in `/etc/tgen/controller.toml`).
+- Max data rate (1 000 Mbit/s).
+- **Subnet allow-list:** the DUT address must be in one of these; empty means any.
+- MRT: networks never to import, and whether MRT routes may go to hardware DUTs.
+
+Per device: the **route limit** and the **memory guard** (minimum % free on the DUT before a run) in `duts.toml`.
+
+## 10. Backup, storage and versions
+
+- **Backup:** `sudo tgen-controller backup` writes `/var/backups/tgen-<time>.tar.gz`. It contains runs, MRT dumps, the database, the session key, the DUT host keys and `controller.toml`, and works while the controller runs. Add `--no-mrt` to leave out large dumps.
+- **Restore:**
+  ```bash
+  sudo systemctl stop tgen-controller
+  sudo tgen-controller restore /var/backups/tgen-<time>.tar.gz
+  sudo systemctl start tgen-controller
+  ```
+  The current data is moved to `/var/lib/tgen.before-restore-<time>`, and nothing is deleted.
+- **Storage** (Nodes & settings): disk use, and the limits keep newest N runs (0 = no limit), runs at most N GB (10) and keep newest N MRT dumps (5). Old runs are deleted after each run, oldest first. **Pin** a run in History to keep it for ever. Runs that belong to a test scheme are always kept.
+- **Versions:** `sudo -u tgen tgen-controller versions` lists the installed packages. If they differ (major.minor) from the versions the acceptance run passed with, the controller warns in its log and on the settings page.
+
+![Nodes & settings](user-guide/settings.png)
+
+## 11. Troubleshooting
+
+| Message or symptom | Cause | What to do |
+|---|---|---|
+| `DutError: … Permission denied` (SSH user named in the message) | The SSH user was empty, so the platform default (root/admin) was tried and refused | Fill in **User** in the DUT configuration card (BIRD on CMNODE06: `vuckovic`) |
+| `Could not create directory '/opt/tgen/.ssh' (Read-only file system)` | An old controller (before P7c) | Update; host keys now live in `/var/lib/tgen/ssh/known_hosts` |
+| `… is not in the allowed subnets` | The DUT address is outside the subnet allow-list | Add the subnet under Safety limits, or correct the DUT IP |
+| `… routes is above the route limit of …` | routers × prefixes exceeds the device's route limit | Fewer routers or prefixes, or raise `max_routes` in `duts.toml` if the device can take it |
+| `MRT prefixes are real public addresses …` | MRT import to a hardware DUT | Use BIRD/FRR, or allow it under Safety limits |
+| `Another run is active` / `A test scheme is running` | Only one run at a time | Wait, or Stop it |
+| Sessions stay Idle on a Cisco after the routers moved nodes | The Cisco kept old ARP entries | The agents send gratuitous ARP; if it persists, `clear arp-cache` on the DUT |
+| No data-plane section in the report | The data-plane switch was off at Start | Turn on *Send data-plane traffic through the DUT*, check it before Start |
+| Report says "BIRD logged no session-up lines" | BIRD's `log` setting does not include trace messages | Put `log syslog all;` in `/etc/bird/bird.conf` |
+| Run marked **stopped** after `systemctl restart tgen-controller` | A clean restart stops the run like Stop does; the report is kept | Start the run again; only a crash marks it *failed* |
+| Download (MRT) fails: `… is not a public address` | The controller refuses URLs into the lab | Use a public URL, or set `mrt_fetch_private = true` in `controller.toml` for a local mirror |
+| Version warning on the settings page | A Debian package update changed a major.minor version | Run the Acceptance preset once; if it passes, update `tested-versions.json` |
+| Page looks broken after an update | Old scripts cached | Ctrl+Shift+R |
+
+Logs: `journalctl -u tgen-controller` on CMNODE01, `journalctl -u tgen-agent` on any node. Settings › **Restart agent** restarts one node's agent; it is refused during a run.
