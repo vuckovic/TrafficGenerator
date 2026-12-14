@@ -17,7 +17,7 @@ Spec references: architecture §3, scenario §5, controller §10, CMNODE01 reser
   - `/var/lib/tgen/runs/<run-id>/`: per-run files, in the same layout as a `tgen_p2.py` result folder (`plan-*.json`, `result-*.json`, `meta.json`, `report.json`, `summary.txt`, `dut-*`). The command-line tools (knee chart, series) also work on these folders.
 - **Configuration:**
   - `deploy/cluster.env`: nodes, addresses, agent port and token file.
-  - `deploy/duts.toml`: the DUT inventory.
+  - the DUT inventory: `<data_dir>/duts.json`, edited on the Nodes & settings page (`GET/POST /api/inventory`, `PUT/DELETE /api/inventory/{name}`); copied once from `deploy/duts.toml` (or `duts.example.toml`) when it does not exist.
   - `/etc/tgen/controller.toml`: admin password hash, session secret, limits.
 
 ## 2. Security

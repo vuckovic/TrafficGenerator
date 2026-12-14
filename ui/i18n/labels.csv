@@ -1180,3 +1180,74 @@ advisor.advice.fair,text,"For the paper, report the best and the worst profile t
 ui.strip.advisor,text,Advisor sweep {id}: profile {i} of {n},Претрага саветника {id}: профил {i} од {n}
 ui.strip.advisor_link,text,Open the Traffic tab,Отвори картицу Саобраћај
 ui.start.advisor_busy,text,An advisor sweep is running. Stop it on the Traffic tab first.,Претрага саветника је у току. Прво је зауставите на картици Саобраћај.
+dutinv.title,heading,Devices under test,Уређаји који се тестирају
+dutinv.note,text,"The routers offered on the Benchmark and Test scheme pages. Changes apply to the next run. Passwords and SNMP communities are not kept here: they are typed at start, or set on CMNODE01 in /etc/tgen/dut-passwords.env.",Рутери који се нуде на страницама Мерење и Шема тестирања. Измене важе од следећег теста. Лозинке и SNMP заједнице се овде не чувају: уносе се при покретању или се подешавају на CMNODE01 у /etc/tgen/dut-passwords.env.
+dutinv.add,button,Add device,Додај уређај
+dutinv.edit,button,Edit,Измени
+dutinv.delete,button,Remove,Уклони
+dutinv.empty,text,No devices yet. Add the first one.,Још нема уређаја. Додајте први.
+dutinv.file,text,Stored in {file},Чува се у {file}
+dutinv.col.name,column,Name,Назив
+dutinv.col.label,column,Description,Опис
+dutinv.col.platform,column,Platform,Платформа
+dutinv.col.bgp,column,BGP address,BGP адреса
+dutinv.col.ssh,column,SSH,SSH
+dutinv.col.user,column,User,Корисник
+dutinv.col.asn,column,AS,AS
+dutinv.col.role,column,Role,Улога
+dutinv.col.link,column,Link,Линк
+dutinv.col.max_routes,column,Route limit,Ограничење рута
+dutinv.col.password,column,Password,Лозинка
+dutinv.pw.set,text,set,подешена
+dutinv.pw.unset,text,asked at start,тражи се при покретању
+dutinv.dlg.add,heading,Add device,Додавање уређаја
+dutinv.dlg.edit,heading,Edit {name},Измена: {name}
+dutinv.sec.device,heading,Device,Уређај
+dutinv.sec.access,heading,Management access,Приступ за управљање
+dutinv.sec.limits,heading,Limits and timing,Ограничења и времена
+dutinv.sec.snmp,heading,SNMP,SNMP
+dutinv.sec.scheme,heading,Test scheme sizes,Величине за шему тестирања
+dutinv.name,label,Name,Назив
+dutinv.name.tip,tooltip,"Short identifier: letters, digits, - and _. Used in reports and in the password variable name.","Кратак идентификатор: слова, цифре, - и _. Користи се у извештајима и у називу променљиве за лозинку."
+dutinv.label,label,Description,Опис
+dutinv.label.ph,placeholder,e.g. Cisco ASR-920 (IOS-XE),нпр. Cisco ASR-920 (IOS-XE)
+dutinv.adapter,label,Platform,Платформа
+dutinv.adapter.frr,option,FRR,FRR
+dutinv.adapter.quagga,option,Quagga,Quagga
+dutinv.peer_ip,label,BGP address (test network),BGP адреса (тестна мрежа)
+dutinv.asn,label,AS number,AS број
+dutinv.role,label,Default role,Подразумевана улога
+dutinv.ssh_host,label,SSH address,SSH адреса
+dutinv.ssh_host.ph,placeholder,default: BGP address,подразумевано: BGP адреса
+dutinv.ssh_port,label,SSH port,SSH порт
+dutinv.user,label,SSH user,SSH корисник
+dutinv.ssh_legacy,label,Old SSH algorithms (IOS 15.1 and older),Стари SSH алгоритми (IOS 15.1 и старији)
+dutinv.interface,label,Interface,Интерфејс
+dutinv.interface.ph,placeholder,found from the running config,проналази се из текуће конфигурације
+dutinv.link,label,Port speed (Mb/s),Брзина порта (Mb/s)
+dutinv.max_routes,label,Route limit (routers × prefixes),Ограничење рута (рутери × префикси)
+dutinv.mem_guard,label,Memory guard (% free),Заштита меморије (% слободно)
+dutinv.mrai,label,MRAI pushed to neighbours (s),MRAI који се шаље суседима (s)
+dutinv.mrai.ph,placeholder,device default,подразумевано за уређај
+dutinv.device_mrai,label,Device's own MRAI (s),Сопствени MRAI уређаја (s)
+dutinv.device_mrai.tip,tooltip,How long the device holds updates back when no MRAI is pushed (IOS eBGP: 30 s). The knee rule and timeouts allow for it.,Колико уређај задржава ажурирања када се MRAI не шаље (IOS eBGP: 30 s). Правило колена и временска ограничења то узимају у обзир.
+dutinv.snmp,label,Poll over SNMP v2c during runs,Очитавај преко SNMP v2c током тестова
+dutinv.snmp_host,label,SNMP address,SNMP адреса
+dutinv.snmp_port,label,SNMP port,SNMP порт
+dutinv.smoke,label,Quick check: routers × prefixes,Брза провера: рутери × префикси
+dutinv.series,label,Rate series: routers × prefixes,Серија брзина: рутери × префикси
+dutinv.rates,label,Rates (prefixes/s per router),Брзине (префикса/s по рутеру)
+dutinv.rates.ph,placeholder,"e.g. 20, 50, 100, 200","нпр. 20, 50, 100, 200"
+dutinv.series_mrai,label,Series runs with,Серија се изводи са
+dutinv.series_mrai.default,option,device MRAI,MRAI уређаја
+dutinv.series_mrai.zero,option,MRAI 0,MRAI 0
+dutinv.scale,label,"Scale ladder (routers × prefixes, comma-separated)","Лествица скалирања (рутери × префикси, раздвојено зарезом)"
+dutinv.scale.ph,placeholder,"e.g. 12x1000, 30x1000, 60x1000","нпр. 12x1000, 30x1000, 60x1000"
+dutinv.scheme.hint,text,Empty fields use the built-in defaults.,Празна поља користе уграђене подразумеване вредности.
+dutinv.pw.hint,text,"Password for unattended runs: {env}=… in /etc/tgen/dut-passwords.env on CMNODE01, then restart the controller.","Лозинка за тестове без надзора: {env}=… у /etc/tgen/dut-passwords.env на CMNODE01, па поново покренути контролер."
+dutinv.save,button,Save device,Сачувај уређај
+dutinv.saved,text,Saved {name}.,Сачуван уређај {name}.
+dutinv.removed,text,Removed {name}.,Уклоњен уређај {name}.
+dutinv.delete.confirm,text,Remove {name} from the list? Past runs and reports are kept.,Уклонити {name} са списка? Ранији тестови и извештаји се чувају.
+dutinv.bad_scale,text,"Scale steps are written as routers x prefixes, e.g. 12x1000.","Кораци скалирања се пишу као рутери x префикси, нпр. 12x1000."
+dutinv.bad_pair,text,"Give both routers and prefixes, or neither.","Унесите и број рутера и број префикса, или ниједно."
