@@ -3,7 +3,7 @@
 Distributed BGP and TCP/IP traffic generator for IXP research, running on a
 6‑node Raspberry Pi CM5 cluster (DeskPi Super6C).
 
-**Status (2026‑12‑11):** P1–P6 done; P7a acceptance (AC1–AC6 PASS), P7c hardening and P7b real‑DUT validation done (`docs/12`, `docs/13`); user guide in `docs/user-guide.md` (P7d). The web interface runs at `https://bgp.elfak.net:8443` (controller on CMNODE01, agents on all six nodes).
+**Status (2026‑12‑14):** P1–P6 done; P7a acceptance (AC1–AC6 PASS), P7c hardening and P7b real‑DUT validation done (`docs/12`, `docs/13`); user guide in `docs/user-guide.md` (P7d). The web interface runs at `https://bgp.elfak.net:8443` (controller on CMNODE01, agents on all six nodes).
 
 **Using it:** [`docs/user-guide.md`](docs/user-guide.md).
 
