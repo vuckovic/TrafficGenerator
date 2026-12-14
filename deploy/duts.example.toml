@@ -50,6 +50,8 @@ role = "router"                 # RouterOS 7 cannot act as a transparent route s
 link_mbps = 1000
 max_routes = 20000              # 1 core 400 MHz, 128 MB RAM
 min_free_mem_pct = 0            # the route limit protects it; extra SSH logins load its CPU
+device_mrai_s = 30              # P7b: RouterOS 7 has no MRAI setting but holds every update 15-26 s (2026-10-22, 2026-12-14);
+                                # the knee rule allows for it like for the Ciscos, else a 2/s run counts as "past the knee"
 smoke = { routers = 12, prefixes = 1000 }
 series = { routers = 12, prefixes = 100, rates = [2, 5, 8, 10, 15] }
 scale = { steps = [[12, 500], [12, 1000], [20, 1000]] }
@@ -82,5 +84,5 @@ min_free_mem_pct = 15
 ssh_legacy = true
 device_mrai_s = 30              # IOS default for eBGP
 smoke = { routers = 6, prefixes = 200 }
-series = { routers = 6, prefixes = 50, rates = [4, 8, 16, 32, 64], mrai = ["default", 0] }   # P7b: no knee up to 16/s in 2026-10/11
+series = { routers = 6, prefixes = 500, rates = [4, 8, 16, 32, 64], mrai = ["default", 0] }   # P7b: 50 prefixes went out in one burst (output ~140k/s, not a rate)
 scale = { steps = [[6, 500], [12, 500], [12, 800], [20, 1000], [30, 1000]] }
