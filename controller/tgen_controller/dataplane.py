@@ -192,7 +192,8 @@ class DataPlaneMixin:
                             "platform; withdrawn prefixes follow the DUT's own routes")
             else:
                 c.dut_info["dataplane"] = st
-                done = ([f"no ip redirects on {st['interface']}"] if st.get("redirects") else []) + \
+                done = ([("ICMP redirects off" if st.get("platform") == "mikrotik" else f"no ip redirects on {st['interface']}")]
+                        if st.get("redirects") else []) + \
                        (["no ip unreachables on Null0"] if st.get("unreachables") else []) + \
                        [r[3:] for r in st.get("routes", [])]
                 self._event("dut", "info", "DUT data-plane settings (removed after the run): " +
