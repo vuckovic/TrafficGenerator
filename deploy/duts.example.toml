@@ -84,5 +84,5 @@ min_free_mem_pct = 15
 ssh_legacy = true
 device_mrai_s = 30              # IOS default for eBGP
 smoke = { routers = 6, prefixes = 200 }
-series = { routers = 6, prefixes = 500, rates = [4, 8, 16, 32, 64], mrai = ["default", 0] }   # P7b: 50 prefixes went out in one burst (output ~140k/s, not a rate)
+series = { routers = 6, prefixes = 500, rates = [4, 8, 16, 32, 64, 128, 256, 512], mrai = ["default", 0] }   # P7b: 2026-12-14 knee 32/s with MRAI 30 s, none up to 64/s with MRAI 0
 scale = { steps = [[6, 500], [12, 500], [12, 800], [20, 1000], [30, 1000]] }
