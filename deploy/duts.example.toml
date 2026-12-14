@@ -1,7 +1,10 @@
 # Devices under test (DUT) on the test network 10.100.0.0/24.
 #
-# Copy to deploy/duts.toml to change it (the tools read duts.toml if it exists,
-# otherwise this file). One [section] per device = one profile:
+# The controller copies this file (or deploy/duts.toml, if it exists) once into
+# /var/lib/tgen/duts.json; from then on the devices are edited in the web UI
+# (Nodes & settings > Devices under test) and this file is only the starting point.
+# The CLI tools read /var/lib/tgen/duts.json when they can (sudo), else duts.toml,
+# else this file. One [section] per device = one profile:
 #
 #   tools/tgen_dut.py   --dut-profile asr920 test
 #   tools/tgen_p2.py    --dut-profile c1841 --routers 6 --prefixes 200
