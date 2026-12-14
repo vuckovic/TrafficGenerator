@@ -21,6 +21,7 @@ from .engine import LIMIT_DEFAULTS, Busy, Engine, LimitError
 from .health import Health
 from .live import Hub
 from .scenario import PRESETS, Dut, MrtSource, Scenario
+from .advisor import PARAMS as ADVISOR_PARAMS, AdvisorError, AdvisorRunner
 from .scheme import STEPS, SchemeError, SchemeRunner
 from .settings import Settings, load
 from .store import Store, now_ms
@@ -119,6 +120,36 @@ class SchemeRequest(BaseModel):
     stop_on_failure: bool = True
 
 
+class AdvisorDim(BaseModel):
+    param: str
+    values: list[str] = Field(min_length=1, max_length=12)
+
+    @field_validator("param")
+    @classmethod
+    def _param(cls, v):
+        if v not in ADVISOR_PARAMS:
+            raise ValueError(f"param must be one of {', '.join(ADVISOR_PARAMS)}")
+        return v
+
+
+class AdvisorSearch(BaseModel):
+    """RFC 2544 binary search: top and lowest rate (total L1 Mbit/s), resolution, loss threshold, trial length."""
+    max_mbps: float = Field(992, gt=0)
+    min_mbps: float = Field(5, gt=0)
+    resolution_pct: float = Field(2, ge=0.5, le=25)
+    loss_pct: float = Field(0, ge=0, le=5)
+    trial_s: float = Field(30, ge=10, le=600)
+    ramp_s: float = Field(2, ge=0, le=30)
+    pause_s: float = Field(2, ge=0, le=120)
+
+
+class AdvisorRequest(BaseModel):
+    name: str = "advisor"
+    base: dict
+    dims: list[AdvisorDim] = Field(min_length=1, max_length=2)
+    search: AdvisorSearch = AdvisorSearch()
+
+
 class SchemePlanRequest(BaseModel):
     devices: list[str] = Field(min_length=1, max_length=20)
     steps: list[str] = list(STEPS)
@@ -132,6 +163,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     store = Store(cfg.db_path)
     engine = Engine(cfg, store, health, hub)
     schemes = SchemeRunner(engine, store, hub, cfg)
+    advisor = AdvisorRunner(engine, store, hub)
     lockout = auth.Lockout()
     started = time.time()
 
@@ -140,6 +172,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         for rid in store.fail_unfinished():   # §4.3: a restart during a run fails it
             store.event(rid, "run", "error", "controller restarted during the run")
         store.fail_unfinished_schemes()
+        store.fail_unfinished_sweeps()
         await engine.prune()                  # P7c retention
         from .versions import check
         app.state.version_warnings = await asyncio.to_thread(check)
@@ -150,6 +183,8 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         mon.cancel()
         if schemes.active():
             schemes.stop_flag.set()
+        if advisor.active():
+            advisor.stop_flag.set()
         if engine.ctx and engine.task and not engine.task.done():
             await engine.stop(engine.ctx.id, "controller shutting down")
             with contextlib.suppress(Exception):
@@ -161,6 +196,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
                   docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
     app.state.cfg, app.state.engine, app.state.store, app.state.health, app.state.hub = cfg, engine, store, health, hub
     app.state.schemes = schemes
+    app.state.advisor = advisor
 
     @app.middleware("http")
     async def timing(request: Request, call_next):
@@ -264,8 +300,8 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
 
     @app.post("/api/nodes/{name}/restart", dependencies=S)
     async def restart_agent(name: str):
-        if engine.task and not engine.task.done() or schemes.active():
-            raise HTTPException(409, "a run or test scheme is active")
+        if engine.task and not engine.task.done() or schemes.active() or advisor.active():
+            raise HTTPException(409, "a run, test scheme or advisor sweep is active")
         ag = next((a for a in engine.agents() if a.node.name == name), None)
         if not ag:
             raise HTTPException(404, "no such node")
@@ -283,7 +319,8 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
                 "violations": health.violations(), "run_max": health.run_max,
                 "version_warnings": getattr(app.state, "version_warnings", []),
                 "run": {"id": c.id, "state": c.state} if c else None,
-                "scheme": {"id": schemes.doc["id"], "state": schemes.doc["state"]} if schemes.doc else None}
+                "scheme": {"id": schemes.doc["id"], "state": schemes.doc["state"]} if schemes.doc else None,
+                "advisor": {"id": advisor.doc["id"], "state": advisor.doc["state"]} if advisor.doc else None}
 
     @app.get("/api/cluster", dependencies=S)
     async def cluster():
@@ -308,7 +345,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     def _dut_guard(action: str) -> None:
         if action not in DUT_ACTIONS:
             raise HTTPException(404, f"unknown action {action}")
-        if action in ("push", "remove") and (engine.task and not engine.task.done() or schemes.active()):
+        if action in ("push", "remove") and (engine.task and not engine.task.done() or schemes.active() or advisor.active()):
             raise HTTPException(409, "a run or test scheme is active")
 
     @app.post("/api/duts/{profile}/{action}", dependencies=S)
@@ -357,6 +394,49 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     async def scheme_stop(sid: str):
         if not (schemes.doc and schemes.doc["id"] == sid and await schemes.stop()):
             raise HTTPException(409, "scheme is not running")
+        return {"ok": True}
+
+    # ---------------------------------------------------------- advisor sweep (P7f, docs/14)
+    def _advisor_args(body: AdvisorRequest) -> tuple:
+        base = dict(body.base)
+        base.pop("rate_kpps", None)
+        return base, [d.model_dump() for d in body.dims], body.search.model_dump()
+
+    @app.post("/api/advisor/plan", dependencies=S)
+    async def advisor_plan(body: AdvisorRequest):
+        base, dims, search = _advisor_args(body)
+        try:
+            pl = AdvisorRunner.plan(base, dims, search)
+        except AdvisorError as e:
+            raise HTTPException(422, str(e))
+        return {"profiles": [{"label": p["label"], "values": p["values"]} for p in pl["profiles"]],
+                "trials_max": pl["trials_max"], "estimate_s": pl["estimate_s"]}
+
+    @app.post("/api/advisor", status_code=202, dependencies=S)
+    async def advisor_start(body: AdvisorRequest):
+        base, dims, search = _advisor_args(body)
+        try:
+            aid = await advisor.start(body.name.strip() or "advisor", base, dims, search)
+        except AdvisorError as e:
+            raise HTTPException(409 if "running" in str(e) or "active" in str(e) else 422, str(e))
+        return {"id": aid}
+
+    @app.get("/api/advisor", dependencies=S)
+    async def advisor_list():
+        return [{k: d.get(k) for k in ("id", "name", "state", "created_ms", "ended_ms", "error")}
+                | {"dims": [x["param"] for x in d.get("dims", [])]} for d in store.sweeps(50)]
+
+    @app.get("/api/advisor/{aid}", dependencies=S)
+    async def advisor_get(aid: str):
+        d = advisor.doc if advisor.doc and advisor.doc["id"] == aid else store.sweep(aid)
+        if not d:
+            raise HTTPException(404, "no such sweep")
+        return d
+
+    @app.post("/api/advisor/{aid}/stop", dependencies=S)
+    async def advisor_stop(aid: str):
+        if not (advisor.doc and advisor.doc["id"] == aid and await advisor.stop()):
+            raise HTTPException(409, "sweep is not running")
         return {"ok": True}
 
     @app.get("/api/topology", dependencies=S)

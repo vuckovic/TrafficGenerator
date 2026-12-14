@@ -94,6 +94,11 @@ function spec() {
   };
 }
 
+/** the form as the controller's Traffic model (the Advisor's base settings); throws on an invalid field */
+export function trafficSpec() { return spec(); }
+/** a traffic scenario into the form (the Advisor's "Apply") */
+export function applyTraffic(sc) { loadTrafficScenario(sc); }
+
 /** H3: a stored traffic scenario back into the form */
 export function loadTrafficScenario(sc) {
   const s = sc.traffic || {};

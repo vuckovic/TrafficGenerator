@@ -135,6 +135,21 @@ The **Traffic** tab runs traffic without BGP sessions.
 - **Traffic type:** TCP/IP (frame size, protocol mix, flows, DSCP, TTL, ports, burst shape) or **BGP stateless** (UPDATE/WITHDRAW/KEEPALIVE mix, prefixes per UPDATE).
 - The report shows sent and received rates, loss, the best 10-minute window, latency at the sink and CPU per node, with the AC2/AC3 verdict. AC2 is 940 Mbit/s L2 over 10 minutes with less than 0.1 % loss.
 
+### 5.1 Advisor (RFC 2544 sweep)
+
+The **Advisor** card under the Traffic form finds which traffic profile the DUT handles best and worst. It runs entirely in the lab; see `docs/14-p7f-advisor.md`.
+
+1. Set up the Traffic form as for a normal run through the DUT: senders, sink, next hop. A sink is required, because loss is counted there.
+2. Under **Vary**, pick one setting (packet size, flows per node, protocol mix, address selection, DSCP or traffic shape) and the values to try, comma separated. Optionally pick a second setting; every combination becomes a profile (at most 24).
+3. Set the **top rate** (or press **From form**), the lowest rate, the resolution, the loss allowed (RFC 2544: 0) and the trial duration. The line under the fields shows how many trial runs that means and roughly how long it takes.
+4. Press **Start sweep**. For each profile the controller runs a trial at the top rate; if frames are lost it halves the interval until it is narrower than the resolution. Every trial is an ordinary traffic run in History. Other runs and test schemes wait until the sweep ends, and **Stop sweep** (or Stop in the header) ends it.
+5. The table shows each profile's throughput (the highest rate without loss), latency at that rate and the number of trials, with the best row green and the worst amber. **Advice** explains the result: a packet-rate limit, too few or too many flows, bursts, DSCP queues, and when the senders or the sink rather than the DUT set the limit.
+6. **Apply** (or **Apply the best profile to the form**) loads a profile with its throughput as the rate into the Traffic form.
+
+For published figures, use trials of at least 60 s and report the best and the worst profile together.
+
+![Advisor after a sweep](user-guide/advisor.png)
+
 ## 6. MRT import (real routing tables)
 
 **Import MRT…** next to *Emulated routers*:

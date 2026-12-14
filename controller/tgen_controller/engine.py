@@ -152,7 +152,8 @@ class Engine(TrafficMixin, DataPlaneMixin, LoadMixin):
         if self.task and not self.task.done():
             raise Busy(f"run {self.ctx.id} is {self.ctx.state}")
         if self.owner and owner != self.owner:
-            raise Busy(f"test scheme {self.owner} is running")
+            raise Busy(f"advisor sweep {self.owner} is running" if self.owner.startswith("a-")
+                       else f"test scheme {self.owner} is running")
         self.check_limits(sc)
         sel = await self.mrt_selection(sc) if sc.routers.mrt else None
         rid = time.strftime("r-%Y%m%d-%H%M%S")

@@ -9,6 +9,7 @@ import { initDutLogs, openDutLogs, renderDutLogs } from "./dutlogs.js";
 import { initSettings, loadSettings, renderNodes as renderNodeTable } from "./settings.js";
 import { initTraffic, renderTrafficLive, isTraffic, loadTrafficScenario, startTraffic } from "./traffic.js";
 import { initMrt, mrtSource, setMrtSource, meanPerRouter } from "./mrt.js";
+import { initAdvisor, loadAdvisor, onAdvisorMessage, renderAdvisor, advisorActive, advisorDoc, stopAdvisor } from "./advisor.js";
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -82,6 +83,7 @@ async function startApp() {
   await refreshCluster();
   if (health.run) await loadRun(health.run.id); else { const runs = await get("/api/runs?limit=1"); if (runs[0]) await loadRun(runs[0].id); }
   await loadScheme(duts, health);
+  await loadAdvisor(health);
   connectWs();
   route();
   renderAll();
@@ -163,8 +165,14 @@ function renderStrip() {
     text = text ? head + " — " + text : head; spin = true;
     if (location.hash !== "#scheme") links.push([t("ui.strip.scheme_link"), "#scheme"]);
   }
+  if (advisorActive()) {
+    const d = advisorDoc(), c = d.current;
+    const head = t("ui.strip.advisor", { id: d.id, i: c ? c.profile + 1 : 1, n: d.profiles.length });
+    text = text ? head + " — " + text : head; spin = true;
+    if (location.hash !== "#traffic") links.push([t("ui.strip.advisor_link"), "#traffic"]);
+  }
   box.hidden = text === null;
-  document.title = (st.starting || schemeActive() || (r && RUN_ACTIVE.includes(r.state)) ? "● " : "") + "TrafficGenerator";
+  document.title = (st.starting || schemeActive() || advisorActive() || (r && RUN_ACTIVE.includes(r.state)) ? "● " : "") + "TrafficGenerator";
   if (text === null) return;
   $("stripText").textContent = text; $("stripTime").textContent = time;
   $("stripSpin").hidden = !spin; $("stripClose").hidden = !closable;
@@ -211,8 +219,8 @@ function renderBadge() {
   }
   txt.textContent = s;
   renderStrip();
-  $("startBtn").disabled = runActive() || schemeActive() || !!(S.strip && S.strip.starting);
-  $("stopBtn").disabled = !runActive() && !schemeActive();
+  $("startBtn").disabled = runActive() || schemeActive() || advisorActive() || !!(S.strip && S.strip.starting);
+  $("stopBtn").disabled = !runActive() && !schemeActive() && !advisorActive();
   $$("[data-view=benchmark] section:first-child :is(input,select,button)").forEach((x) => {
     if (x.closest("#previewBox") || x.dataset.dut === "preview" || x.dataset.dut === "status" || x.dataset.dut === "test") return;
     x.disabled = runActive() || x.dataset.forceDisabled === "1";
@@ -654,7 +662,7 @@ async function start() {
     await loadRun(r.id);
     renderAll();
   } catch (e) {
-    const msg = e.status === 409 ? (e.message.includes("scheme") ? t("ui.start.scheme_busy") : t("ui.start.busy")) : e.message;
+    const msg = e.status === 409 ? (e.message.includes("advisor") ? t("ui.start.advisor_busy") : e.message.includes("scheme") ? t("ui.start.scheme_busy") : t("ui.start.busy")) : e.message;
     S.strip = { startError: msg };
     addEvent({ t_ms: Date.now(), kind: "run", severity: "error", text: t("ui.strip.start_failed", { error: msg }) });
   } finally {
@@ -662,7 +670,7 @@ async function start() {
     renderBadge();
   }
 }
-async function stop() { if (schemeActive()) { await stopScheme(); return; } if (S.run) { try { await post(`/api/runs/${S.run.id}/stop`); } catch (e) { addEvent({ t_ms: Date.now(), severity: "error", text: e.message }); } } }
+async function stop() { if (schemeActive()) { await stopScheme(); return; } if (advisorActive()) { await stopAdvisor(); return; } if (S.run) { try { await post(`/api/runs/${S.run.id}/stop`); } catch (e) { addEvent({ t_ms: Date.now(), severity: "error", text: e.message }); } } }
 
 async function loadRun(id) {
   const r = await get(`/api/runs/${id}`);
@@ -718,6 +726,8 @@ async function onMessage(m) {
     renderAll();
   } else if (m.type === "scheme") {
     onSchemeMessage(m); renderBadge();
+  } else if (m.type === "advisor") {
+    onAdvisorMessage(m); renderTrafficLive(); renderBadge();
   } else if (m.type === "event") {
     addEvent(m);
     if (m.kind === "phase" && S.run) { try { const r = await get(`/api/runs/${S.run.id}`); S.phaseAt = Object.fromEntries((r.phases || []).map((p) => [p.idx, p])); } catch (e) { /* ignore */ } }
@@ -851,7 +861,7 @@ async function idleHealth() {
 }
 
 // ------------------------------------------------------------------ wiring
-function renderAll() { renderTrafficLive(); renderDut(); renderScenario(); renderRouters(); renderLive(); renderBadge(); renderNodes(); renderScheme(); renderHistory(); renderReport(); renderCompareIfOpen(); renderDutLogs(); }
+function renderAll() { renderTrafficLive(); renderDut(); renderScenario(); renderRouters(); renderLive(); renderBadge(); renderNodes(); renderScheme(); renderHistory(); renderReport(); renderCompareIfOpen(); renderDutLogs(); renderAdvisor(); }
 
 function wire() {
   window.addEventListener("hashchange", () => { route(); renderStrip(); });
@@ -867,9 +877,10 @@ function wire() {
     addEvent({ t_ms: Date.now(), kind: "run", severity: "info", text: t("history.rerun.done", { id: r.id }) });
   } });
   initReport({ phaseName: (p) => phaseName(p) });
-  initTraffic({ S, loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() });
+  initTraffic({ S, loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() || advisorActive() });
+  initAdvisor({ busy: () => runActive() || schemeActive(), changed: () => { renderTrafficLive(); renderBadge(); } });
   initDutLogs({ phaseName: (p) => phaseName(p) });
-  initSettings({ busy: () => runActive() || schemeActive() });
+  initSettings({ busy: () => runActive() || schemeActive() || advisorActive() });
   initMrt({ onChange: applyMrt, seed: () => intOr("seed", 1) });
   $("device").addEventListener("change", (e) => pickDevice(e.target.value));
   $("snmpOn").addEventListener("change", renderSnmp);

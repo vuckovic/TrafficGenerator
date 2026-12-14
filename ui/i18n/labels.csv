@@ -1110,3 +1110,73 @@ settings.prune,button,Clean up now,Очисти сада
 settings.prune.confirm,text,Delete the runs and MRT dumps over the limits now?,Обрисати сада тестове и MRT датотеке преко ограничења?
 settings.prune.done,text,"Deleted {runs} runs and {mrt} MRT dumps, {freed} freed.","Обрисано {runs} тестова и {mrt} MRT датотека, ослобођено {freed}."
 settings.version_warn,text,"Controller software differs from the versions the acceptance run passed with: {list}","Софтвер контролера се разликује од верзија са којима је пријемни тест прошао: {list}"
+advisor.title,heading,Advisor: RFC 2544 sweep,Саветник: претрага по RFC 2544
+advisor.sub,text,"Varies one or two traffic settings and, for every combination, finds the highest rate the DUT carries without loss (the RFC 2544 binary search). Every trial is a traffic run with the settings above, so the senders, sink and next hop come from the form. The advice is worked out here from the measured throughputs; nothing leaves the lab.","Мења једно или два подешавања саобраћаја и за сваку комбинацију налази највећу брзину коју DUT преноси без губитака (бинарна претрага по RFC 2544). Сваки покушај је саобраћајни тест са подешавањима изнад, па пошиљаоци, пријемник и следећи скок долазе из обрасца. Савети се изводе овде из измерених протока; ништа не напушта лабораторију."
+advisor.dim1,label,Vary,Мењај
+advisor.dim2,label,and (optional),и (опционо)
+advisor.dim.none,option,—,—
+advisor.values,aria,"Values, comma separated","Вредности, одвојене зарезом"
+advisor.param.size,option,Packet size,Величина пакета
+advisor.param.flows,option,Flows per node,Токова по чвору
+advisor.param.mix,option,Protocol mix TCP/UDP/ICMP,Однос протокола TCP/UDP/ICMP
+advisor.param.addr,option,Address selection,Избор адреса
+advisor.param.dscp,option,DSCP,DSCP
+advisor.param.shape,option,Traffic shape,Облик саобраћаја
+advisor.max,label,Top rate (Mbit/s L1),Највећа брзина (Mbit/s L1)
+advisor.max.tip,tooltip,Total offered rate of each profile's first trial. A profile that passes it is shown as ≥ this value.,Укупна понуђена брзина првог покушаја сваког профила. Профил који њу прође приказује се као ≥ ова вредност.
+advisor.use_form,button,From form,Из обрасца
+advisor.min,label,Lowest rate (Mbit/s L1),Најмања брзина (Mbit/s L1)
+advisor.res,label,Resolution (% of top) · loss allowed (%),Резолуција (% највеће) · дозвољени губици (%)
+advisor.res.tip,tooltip,The search stops when the highest passing and the lowest failing rate are closer than this share of the top rate. RFC 2544 allows no loss (0).,Претрага се завршава када су највећа брзина која пролази и најмања која не пролази ближе од овог дела највеће брзине. RFC 2544 не дозвољава губитке (0).
+advisor.loss,aria,Loss allowed (%),Дозвољени губици (%)
+advisor.trial,label,Trial duration (s),Трајање покушаја (s)
+advisor.trial.tip,tooltip,RFC 2544 asks for at least 60 s per trial for published results; 20–30 s is enough to explore.,RFC 2544 тражи најмање 60 s по покушају за објављене резултате; 20–30 s је довољно за истраживање.
+advisor.plan,text,"{n} profiles, at most {trials} trial runs, about {min} min","Профила: {n}, највише {trials} пробних тестова, око {min} min"
+advisor.start,button,Start sweep,Покрени претрагу
+advisor.stop,button,Stop sweep,Заустави претрагу
+advisor.pick,label,Sweep,Претрага
+advisor.latest,option,Latest,Последња
+advisor.busy,text,Cannot start: {why},Не може да почне: {why}
+advisor.none_yet,text,No sweep yet.,Још нема претраге.
+advisor.running,text,"Sweep {id}: profile {i} of {n} ({p}), trial at {rate} Mbit/s · about {min} min left","Претрага {id}: профил {i} од {n} ({p}), покушај на {rate} Mbit/s · још око {min} min"
+advisor.ended.done,text,Sweep {id} finished.,Претрага {id} је завршена.
+advisor.ended.stopped,text,Sweep {id} was stopped.,Претрага {id} је заустављена.
+advisor.ended.failed,text,Sweep {id} failed: {error},Претрага {id} није успела: {error}
+advisor.col.profile,column,Profile,Профил
+advisor.col.tput,column,Throughput (Mbit/s L1),Проток (Mbit/s L1)
+advisor.col.pct,column,Of top,Од највеће
+advisor.col.lat,column,Latency p50 / p99,Кашњење p50 / p99
+advisor.col.trials,column,Trials,Покушаји
+advisor.col.state,column,State,Стање
+advisor.best,text,best,најбољи
+advisor.worst,text,worst,најлошији
+advisor.flag.top,text,no loss at the top rate,без губитака на највећој брзини
+advisor.flag.gen,text,senders fell short of the offered rate,пошиљаоци нису достигли понуђену брзину
+advisor.flag.sink,text,the sink also dropped frames,и пријемник је одбацивао оквире
+advisor.p.waiting,state,waiting,чека
+advisor.p.running,state,running (trial {k} done),у току (готово покушаја: {k})
+advisor.p.done,state,done,готово
+advisor.p.failed,state,failed,неуспешно
+advisor.p.skipped,state,skipped,прескочено
+advisor.advice,heading,Advice,Савети
+advisor.apply_best,button,Apply the best profile to the form,Примени најбољи профил на образац
+advisor.applied,text,Form set to {p} at {mbps} Mbit/s.,Образац је постављен на {p} при {mbps} Mbit/s.
+advisor.advice.best,text,"Best profile: {p}, {mbps} Mbit/s L1 ({kpps} kpps) without loss.","Најбољи профил: {p}, {mbps} Mbit/s L1 ({kpps} kpps) без губитака."
+advisor.advice.worst,text,"Worst profile: {p}, {mbps} Mbit/s L1 ({kpps} kpps).","Најлошији профил: {p}, {mbps} Mbit/s L1 ({kpps} kpps)."
+advisor.advice.none,text,"No profile passed, even at {floor} Mbit/s. Check the path through the DUT (next hop, routes, safety config) with a short smoke run first.","Ниједан профил није прошао, ни на {floor} Mbit/s. Прво кратким пробним тестом проверите путању кроз DUT (следећи скок, руте, безбедносну конфигурацију)."
+advisor.advice.all_top,text,"Every profile carried the top rate ({mbps} Mbit/s) without loss, so the DUT is not the bottleneck here. Raise the top rate or add senders.","Сваки профил је пренео највећу брзину ({mbps} Mbit/s) без губитака, па DUT овде није уско грло. Повећајте највећу брзину или додајте пошиљаоце."
+advisor.advice.spread,text,"The worst profile reaches only {pct} % of the best one's throughput, so the traffic profile matters for this DUT.","Најлошији профил достиже само {pct} % протока најбољег, па профил саобраћаја утиче на овај DUT."
+advisor.advice.pps_limit,text,"Where the DUT drops, it forwards about {kpps} kpps whatever the frame size: it is limited by packets per second, not by bits. Larger frames or IMIX give it more Mbit/s.","Тамо где DUT одбацује, прослеђује око {kpps} kpps без обзира на величину оквира: ограничава га број пакета у секунди, а не битова. Већи оквири или IMIX дају му више Mbit/s."
+advisor.advice.small_frames,text,Small frames (128 B and less) clearly lower the throughput. Use 64 B traffic only when you test the worst case.,Мали оквири (128 B и мање) знатно смањују проток. Саобраћај од 64 B користите само када тестирате најгори случај.
+advisor.advice.few_flows,text,Few flows ({lo}) lower the throughput; the DUT probably hashes them onto one queue or core. About {best} flows per node works best.,Мало токова ({lo}) смањује проток; DUT их вероватно распоређује на један ред или језгро. Најбоље ради око {best} токова по чвору.
+advisor.advice.many_flows,text,"Many flows ({hi}) lower the throughput, likely a flow or route cache overflowing. About {best} flows per node works best.","Много токова ({hi}) смањује проток, вероватно се прелива кеш токова или рута. Најбоље ради око {best} токова по чвору."
+advisor.advice.bursts,text,"The traffic shape matters: {best} carries more than {worst}. Bursts fill the DUT's buffers, so keep a constant rate for throughput tests.","Облик саобраћаја утиче: {best} преноси више од {worst}. Налети пуне бафере DUT‑а, па за тестове протока задржите сталну брзину."
+advisor.advice.dscp,text,"DSCP changes the result ({best} best, {worst} worst): the DUT puts the classes in different queues or policers.","DSCP мења резултат (најбоље {best}, најлошије {worst}): DUT ставља класе у различите редове или ограничиваче."
+advisor.advice.addr,text,"Address selection changes the result ({best} best, {worst} worst).","Избор адреса мења резултат (најбоље {best}, најлошије {worst})."
+advisor.advice.mix,text,"The protocol mix changes the result ({best} best, {worst} worst). ICMP and some TCP may go to the DUT's CPU or be rate limited.","Однос протокола мења резултат (најбоље {best}, најлошије {worst}). ICMP и део TCP‑а могу ићи на процесор DUT‑а или бити ограничени."
+advisor.advice.gen_limited,text,"The senders could not reach the offered rate in: {p}. There the generator, not the DUT, set the limit; add senders or TX threads.","Пошиљаоци нису достигли понуђену брзину у: {p}. Ту је ограничење поставио генератор, а не DUT; додајте пошиљаоце или TX нити."
+advisor.advice.sink_limited,text,The sink itself dropped frames in: {p}. Part of the loss may be the sink's; check RPS and the sink threads before blaming the DUT.,Пријемник је и сам одбацивао оквире у: {p}. Део губитака може бити његов; проверите RPS и нити пријемника пре него што окривите DUT.
+advisor.advice.fair,text,"For the paper, report the best and the worst profile together, with the same trial duration, rather than only the most favourable one.","За рад наведите најбољи и најлошији профил заједно, са истим трајањем покушаја, а не само најповољнији."
+ui.strip.advisor,text,Advisor sweep {id}: profile {i} of {n},Претрага саветника {id}: профил {i} од {n}
+ui.strip.advisor_link,text,Open the Traffic tab,Отвори картицу Саобраћај
+ui.start.advisor_busy,text,An advisor sweep is running. Stop it on the Traffic tab first.,Претрага саветника је у току. Прво је зауставите на картици Саобраћај.
