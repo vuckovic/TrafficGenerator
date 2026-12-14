@@ -40,6 +40,7 @@ export function apply(root = document) {
   document.documentElement.lang = meta().html || LANG;
   root.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
   root.querySelectorAll("[data-t-title]").forEach((el) => { el.title = t(el.dataset.tTitle); });
+  root.querySelectorAll("[data-t-ph]").forEach((el) => { el.placeholder = t(el.dataset.tPh); });
   root.querySelectorAll("[data-t-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.tAria)); });
   root.querySelectorAll("[data-coming]").forEach((el) => { el.textContent = t("ui.coming", { step: el.dataset.coming }); });
 }

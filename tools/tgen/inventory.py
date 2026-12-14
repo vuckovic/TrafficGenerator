@@ -1,13 +1,26 @@
 # SPDX-License-Identifier: MIT
-"""DUT inventory: deploy/duts.toml (or deploy/duts.example.toml).
+"""DUT inventory: the devices under test, one profile per device.
 
-One profile per device. A profile fills in command-line defaults; anything given
-on the command line wins. All peer addresses are kept out of the router pool.
+Where it is read from, first match wins:
+  TGEN_DUTS_STORE           the controller's own table (set by the controller to
+                            <data_dir>/duts.json; edited on the Nodes & settings page)
+  TGEN_DUTS_FILE            tests
+  /var/lib/tgen/duts.json   the controller's table, if this user can read it (sudo)
+  deploy/duts.toml          a customised file in the checkout
+  deploy/duts.example.toml  the lab as shipped
+The first time the controller starts without duts.json it copies the file it would
+otherwise read into it; from then on the web table is the configuration.
+
+A profile fills in command-line defaults; anything given on the command line wins.
+All peer addresses are kept out of the router pool.
 """
 from __future__ import annotations
 
 import argparse
+import ipaddress
+import json
 import os
+import re
 import tomllib
 from pathlib import Path
 
@@ -26,34 +39,65 @@ class InventoryError(ValueError):
     pass
 
 
+STORE_DEFAULT = Path("/var/lib/tgen/duts.json")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+SECRET_KEYS = ("snmp_community", "community", "password")
+
+
 def path() -> Path:
+    if os.environ.get("TGEN_DUTS_STORE"):           # the controller's table
+        return Path(os.environ["TGEN_DUTS_STORE"])
+    return source_path()
+
+
+def source_path() -> Path:
+    """The inventory as the files give it, ignoring the controller's own store variable."""
     if os.environ.get("TGEN_DUTS_FILE"):            # tests
         return Path(os.environ["TGEN_DUTS_FILE"])
+    if os.access(STORE_DEFAULT, os.R_OK):
+        return STORE_DEFAULT
     own = REPO / "deploy" / "duts.toml"
     return own if own.exists() else REPO / "deploy" / "duts.example.toml"
 
 
-def load(p: Path | None = None) -> dict[str, dict]:
+def load_raw(p: Path | None = None) -> dict[str, dict]:
+    """The profiles as stored (no defaults filled in), TOML or JSON by file suffix."""
     p = p or path()
     if not p.exists():
         return {}
     try:
-        data = tomllib.loads(p.read_text())
-    except tomllib.TOMLDecodeError as e:
+        data = json.loads(p.read_text()) if p.suffix == ".json" else tomllib.loads(p.read_text())
+    except (tomllib.TOMLDecodeError, json.JSONDecodeError) as e:
         raise InventoryError(f"{p}: {e}") from e
+    if isinstance(data, dict) and isinstance(data.get("devices"), dict):    # duts.json
+        data = data["devices"]
+    return {n: d for n, d in data.items() if isinstance(d, dict)}
+
+
+def check(name: str, d: dict, where: str = "inventory") -> None:
+    """Raises InventoryError when a profile is not usable."""
+    if not NAME_RE.match(name or ""):
+        raise InventoryError(f"{where} [{name}]: name must be 1-32 letters, digits, - or _")
+    if d.get("adapter") not in ADAPTERS:
+        raise InventoryError(f"{where} [{name}]: adapter must be one of {sorted(ADAPTERS)}")
+    if not d.get("peer_ip"):
+        raise InventoryError(f"{where} [{name}]: peer_ip missing")
+    try:
+        ipaddress.IPv4Address(str(d["peer_ip"]))
+    except ValueError:
+        raise InventoryError(f"{where} [{name}]: peer_ip {d['peer_ip']!r} is not an IPv4 address") from None
+    if any(k in d for k in SECRET_KEYS):
+        raise InventoryError(f"{where} [{name}]: no secrets in the inventory: use TGEN_DUT_PASSWORD_* / TGEN_DUT_SNMP_* "
+                             "in /etc/tgen/dut-passwords.env")
+    if d.get("role", "router") not in ROLES:
+        raise InventoryError(f"{where} [{name}]: role must be one of {sorted(ROLES)}")
+
+
+def load(p: Path | None = None) -> dict[str, dict]:
+    p = p or path()
     out = {}
-    for name, d in data.items():
-        if not isinstance(d, dict):
-            continue
-        if d.get("adapter") not in ADAPTERS:
-            raise InventoryError(f"{p} [{name}]: adapter must be one of {sorted(ADAPTERS)}")
-        if not d.get("peer_ip"):
-            raise InventoryError(f"{p} [{name}]: peer_ip missing")
-        if any(k in d for k in ("snmp_community", "community", "password")):
-            raise InventoryError(f"{p} [{name}]: no secrets in the inventory: use TGEN_DUT_PASSWORD_* / TGEN_DUT_SNMP_* "
-                                 "in /etc/tgen/dut-passwords.env")
-        if d.get("role", "router") not in ROLES:
-            raise InventoryError(f"{p} [{name}]: role must be one of {sorted(ROLES)}")
+    for name, d in load_raw(p).items():
+        check(name, d, str(p))
         d = dict(d)
         d.setdefault("label", name)
         d.setdefault("ssh_host", d["peer_ip"])
@@ -64,6 +108,38 @@ def load(p: Path | None = None) -> dict[str, dict]:
         d["name"] = name
         out[name] = d
     return out
+
+
+def save(raw: dict[str, dict], p: Path | None = None) -> Path:
+    """Write the controller's table (JSON), atomically. Checks every profile and that no two
+    devices share a BGP address."""
+    p = p or path()
+    if p.suffix != ".json":
+        raise InventoryError(f"{p}: only the controller's duts.json can be written")
+    seen: dict[str, str] = {}
+    for name, d in raw.items():
+        check(name, d, p.name)
+        ip = str(d["peer_ip"])
+        if ip in seen:
+            raise InventoryError(f"{name} and {seen[ip]} have the same BGP address {ip}")
+        seen[ip] = name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps({"version": 1, "devices": raw}, indent=2) + "\n")
+    tmp.chmod(0o640)
+    tmp.replace(p)
+    return p
+
+
+def seed(store: Path) -> bool:
+    """First start of the controller: copy the file inventory into its table. True if copied."""
+    if store.exists():
+        return False
+    raw = load_raw(source_path())
+    for n, d in raw.items():
+        check(n, d, source_path().name)
+    save(raw, store)
+    return True
 
 
 def reserved_ips(inv: dict[str, dict] | None = None) -> list[str]:

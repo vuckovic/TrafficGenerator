@@ -14,6 +14,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from typing import Literal
+
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from . import REPO, __version__, auth
@@ -103,6 +105,77 @@ class DutRequest(BaseModel):
 
 
 DUT_ACTIONS = ("test", "preview", "push", "remove", "status", "snmp")
+
+
+class DutSmoke(BaseModel):
+    routers: int = Field(ge=1, le=600)
+    prefixes: int = Field(ge=1, le=1_000_000)
+
+
+class DutSeries(DutSmoke):
+    rates: list[float] = Field(min_length=1, max_length=20)
+    mrai: list[Literal["default", 0]] = Field(default_factory=lambda: ["default"], min_length=1, max_length=2)
+
+    @field_validator("rates")
+    @classmethod
+    def _rates(cls, v):
+        if any(r <= 0 or r > 100000 for r in v):
+            raise ValueError("rates are prefixes/s per router, above 0")
+        return sorted(set(v))
+
+
+class DutScale(BaseModel):
+    steps: list[tuple[int, int]] = Field(min_length=1, max_length=20)
+
+    @field_validator("steps")
+    @classmethod
+    def _steps(cls, v):
+        if any(not (1 <= r <= 600 and 1 <= p <= 1_000_000) for r, p in v):
+            raise ValueError("steps are [routers 1-600, prefixes 1-1000000]")
+        return v
+
+
+class DutProfile(BaseModel):
+    """One row of the DUT table (Nodes & settings). Same fields as deploy/duts.example.toml; no secrets."""
+    model_config = {"extra": "forbid"}
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+    label: str | None = Field(None, max_length=120)
+    adapter: Literal["mikrotik", "cisco", "bird-ssh", "frr", "quagga"]
+    peer_ip: str
+    ssh_host: str | None = Field(None, max_length=253, pattern=r"^[A-Za-z0-9.:_-]+$")
+    ssh_port: int | None = Field(None, ge=1, le=65535)
+    user: str | None = Field(None, max_length=64, pattern=r"^[^\s]+$")
+    asn: int | None = Field(None, ge=1, le=4294967295)
+    role: Literal["router", "route_reflector", "route_server"] = "router"
+    link_mbps: int | None = Field(None, ge=1, le=100000)
+    max_routes: int | None = Field(None, ge=1, le=100_000_000)
+    min_free_mem_pct: float | None = Field(None, ge=0, le=90)
+    ssh_legacy: bool = False
+    interface: str | None = Field(None, max_length=64, pattern=r"^[^\s]+$")
+    mrai_s: float | None = Field(None, ge=0, le=600)
+    device_mrai_s: float | None = Field(None, ge=0, le=600)
+    snmp: bool = False
+    snmp_host: str | None = Field(None, max_length=253, pattern=r"^[A-Za-z0-9.:_-]+$")
+    snmp_port: int | None = Field(None, ge=1, le=65535)
+    smoke: DutSmoke | None = None
+    series: DutSeries | None = None
+    scale: DutScale | None = None
+
+    @field_validator("peer_ip")
+    @classmethod
+    def _ip(cls, v):
+        import ipaddress
+        return str(ipaddress.IPv4Address(v.strip()))
+
+    def stored(self) -> dict:
+        """What goes into duts.json: set fields only, false flags left out."""
+        d = self.model_dump(exclude={"name"}, exclude_none=True)
+        for k in ("ssh_legacy", "snmp"):
+            if not d.get(k):
+                d.pop(k, None)
+        if "scale" in d:
+            d["scale"]["steps"] = [list(s) for s in d["scale"]["steps"]]
+        return {k: v for k, v in d.items() if v != ""}
 
 
 class SchemeDevice(BaseModel):
@@ -304,6 +377,72 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
                     "password_set": bool(os.environ.get(inventory.password_env(name))),
                     "snmp_set": bool(os.environ.get(community_env(name))), "snmp_tools": available()}
                 for name, p in inventory.load().items()}
+
+    # ---------------------------------------------------------- DUT table (Nodes & settings)
+    def _inv_edit(fn) -> dict:
+        from tgen import inventory
+        if engine.task and not engine.task.done() or schemes.active():
+            raise HTTPException(409, "a run or test scheme is active")
+        try:
+            raw = inventory.load_raw()
+            fn(raw)
+            inventory.save(raw)
+        except inventory.InventoryError as e:
+            raise HTTPException(422, str(e))
+        return {"devices": raw, "file": str(inventory.path())}
+
+    def _no_node_ip(d: DutProfile) -> None:
+        taken = {n.traffic_ip: n.name for n in cfg.nodes} | {ip: "reserved" for ip in cfg.reserved_ips}
+        if d.peer_ip in taken:
+            raise HTTPException(422, f"{d.peer_ip} is used by {taken[d.peer_ip]}")
+
+    @app.get("/api/inventory", dependencies=S)
+    async def inventory_get():
+        """The DUT table as stored (no defaults filled in), for the editor."""
+        from tgen import inventory
+        try:
+            return {"devices": inventory.load_raw(), "file": str(inventory.path())}
+        except inventory.InventoryError as e:
+            raise HTTPException(422, str(e))
+
+    @app.post("/api/inventory", status_code=201, dependencies=S)
+    async def inventory_add(body: DutProfile):
+        _no_node_ip(body)
+
+        def add(raw):
+            if body.name in raw:
+                raise HTTPException(409, f"a device named {body.name} exists")
+            raw[body.name] = body.stored()
+        r = _inv_edit(add)
+        log.info("DUT %s added (%s %s)", body.name, body.adapter, body.peer_ip)
+        return r
+
+    @app.put("/api/inventory/{name}", dependencies=S)
+    async def inventory_put(name: str, body: DutProfile):
+        """Change a device; body.name differs from name to rename it (keeps its place in the table)."""
+        _no_node_ip(body)
+
+        def put(raw):
+            if name not in raw:
+                raise HTTPException(404, f"no device {name}")
+            if body.name != name and body.name in raw:
+                raise HTTPException(409, f"a device named {body.name} exists")
+            items = [(body.name, body.stored()) if k == name else (k, v) for k, v in raw.items()]
+            raw.clear()
+            raw.update(items)
+        r = _inv_edit(put)
+        log.info("DUT %s changed%s", name, f" (now {body.name})" if body.name != name else "")
+        return r
+
+    @app.delete("/api/inventory/{name}", dependencies=S)
+    async def inventory_delete(name: str):
+        def rm(raw):
+            if name not in raw:
+                raise HTTPException(404, f"no device {name}")
+            del raw[name]
+        r = _inv_edit(rm)
+        log.info("DUT %s removed", name)
+        return r
 
     def _dut_guard(action: str) -> None:
         if action not in DUT_ACTIONS:

@@ -37,7 +37,7 @@ cd deploy/ansible && ansible-playbook services.yml -e ansible_user=$USER -K
 
 Then reload the page in the browser with **Ctrl+Shift+R**, so that no old scripts stay cached.
 
-**Devices under test** are listed in `deploy/duts.example.toml`. To change one, copy it to `deploy/duts.toml` and edit that file: it then takes precedence and is not overwritten by `git pull`. Run the playbook again afterwards.
+**Devices under test** are managed in the *Devices under test* table on the **Nodes & settings** page: *Add device*, *Edit* and *Remove*. Changes apply to the next run; no playbook or restart is needed. The table is kept in `/var/lib/tgen/duts.json` (part of every backup). The first time the controller starts without it, it copies `deploy/duts.toml` (or `deploy/duts.example.toml`) into it; after that the files in `deploy/` are no longer read by the controller. Passwords and SNMP communities are never in the table: type them at start, or put `TGEN_DUT_PASSWORD_<NAME>=…` / `TGEN_DUT_SNMP_<NAME>=…` in `/etc/tgen/dut-passwords.env` and restart the controller. The command-line tools read the same table when run with `sudo`; without it they fall back to `deploy/duts.toml`.
 
 ## 2. First login
 
@@ -69,7 +69,7 @@ Only one run (or scheme) is active at a time. The top bar shows its state (IDLE,
 
 ### 4.1 Device under test
 
-1. **Device:** pick one from the list (from `duts.toml`), or *Custom (enter by hand)*.
+1. **Device:** pick one from the list (the *Devices under test* table on Nodes & settings), or *Custom (enter by hand)*.
 2. **DUT role:**
    - **Route server:** passes routes on unchanged. BIRD can do this; IOS needs the Route Server feature.
    - **Route reflector:** iBGP.
@@ -88,7 +88,7 @@ Only one run (or scheme) is active at a time. The top bar shows its state (IDLE,
 - **Routers (total)** and **Prefixes per router.** The controller spreads the routers over the nodes (CMNODE01 at weight 0.7, the DUT's own node gets none). *Set routers per node* fixes the split by hand.
 - **Prefixes per UPDATE** (0 = as many as fit), **Seed** (the same seed gives the same prefixes), **Hold time.**
 - **Import MRT…** replaces the generated prefixes with real ones from a RIB dump (section 6).
-- The route limit of the device (from `duts.toml`, or *Route limit* in the form) is checked before the run: routers × prefixes must fit.
+- The route limit of the device (from the device table, or *Route limit* in the form) is checked before the run: routers × prefixes must fit.
 
 ### 4.3 Scenario
 
@@ -150,7 +150,7 @@ MRT prefixes are real public addresses. They are refused together with data-plan
 ![Test scheme](user-guide/scheme.png)
 
 1. **Devices:** tick the devices (they run in the order shown) and type each one's SSH password. *Connection* turns green when the login works.
-2. **Sizes** shows what each step uses, from `duts.toml`: smoke size, rate-series size and rates, MRAI variants, scale ladder.
+2. **Sizes** shows what each step uses, from the device table (*Test scheme sizes* in its Edit dialog): smoke size, rate-series size and rates, MRAI variants, scale ladder.
 3. **Steps:**
    - Connection test;
    - Smoke (one run at max rate);
@@ -187,7 +187,7 @@ Common readings:
 - **Subnet allow-list:** the DUT address must be in one of these; empty means any.
 - MRT: networks never to import, and whether MRT routes may go to hardware DUTs.
 
-Per device: the **route limit** and the **memory guard** (minimum % free on the DUT before a run) in `duts.toml`.
+Per device: the **route limit** and the **memory guard** (minimum % free on the DUT before a run) in the device table on Nodes & settings.
 
 ## 10. Backup, storage and versions
 
@@ -211,7 +211,7 @@ Per device: the **route limit** and the **memory guard** (minimum % free on the 
 | `DutError: … Permission denied` (SSH user named in the message) | The SSH user was empty, so the platform default (root/admin) was tried and refused | Fill in **User** in the DUT configuration card (BIRD on CMNODE06: `vuckovic`) |
 | `Could not create directory '/opt/tgen/.ssh' (Read-only file system)` | An old controller (before P7c) | Update; host keys now live in `/var/lib/tgen/ssh/known_hosts` |
 | `… is not in the allowed subnets` | The DUT address is outside the subnet allow-list | Add the subnet under Safety limits, or correct the DUT IP |
-| `… routes is above the route limit of …` | routers × prefixes exceeds the device's route limit | Fewer routers or prefixes, or raise `max_routes` in `duts.toml` if the device can take it |
+| `… routes is above the route limit of …` | routers × prefixes exceeds the device's route limit | Fewer routers or prefixes, or raise the device's *Route limit* on Nodes & settings if the device can take it |
 | `MRT prefixes are real public addresses …` | MRT import to a hardware DUT | Use BIRD/FRR, or allow it under Safety limits |
 | `Another run is active` / `A test scheme is running` | Only one run at a time | Wait, or Stop it |
 | Sessions stay Idle on a Cisco after the routers moved nodes | The Cisco kept old ARP entries | The agents send gratuitous ARP; if it persists, `clear arp-cache` on the DUT |

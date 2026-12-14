@@ -2,6 +2,7 @@
 """Controller settings: /etc/tgen/controller.toml (TGEN_CONTROLLER_CONFIG) + cluster.env + DUT inventory."""
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import tomllib
@@ -9,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import REPO
+
+log = logging.getLogger("tgen.controller")
 
 
 @dataclass
@@ -57,6 +60,16 @@ def load(path: str | os.PathLike | None = None) -> Settings:
     ssh_dir = data_dir / "ssh"
     ssh_dir.mkdir(mode=0o700, exist_ok=True)
     os.environ.setdefault("TGEN_SSH_KNOWN_HOSTS", str(ssh_dir / "known_hosts"))
+    # DUT table (Nodes & settings page): <data_dir>/duts.json, copied from deploy/duts.toml
+    # (or duts.example.toml) the first time; from then on the page is the configuration
+    from tgen import inventory
+    store = Path(raw.get("duts_file") or data_dir / "duts.json")
+    try:
+        if inventory.seed(store):
+            log.info("DUT table %s created from %s", store, inventory.source_path())
+    except (inventory.InventoryError, OSError) as e:
+        log.error("DUT table %s not created: %s", store, e)
+    os.environ["TGEN_DUTS_STORE"] = str(store)
 
     # session signing key: generated once, kept next to the database
     key_file = Path(raw.get("secret_file") or data_dir / "session.key")

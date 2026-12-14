@@ -87,7 +87,7 @@ The confirmed controls K1–K11 (doc 04 v1.2), plus **K12 Test network topology*
   - `POST /api/schemes` `{devices: [{profile, password?, enable?}], steps: [test, smoke, series, scale], pause_s, stop_on_failure}` → `202 {id}`;
   - `GET /api/schemes/{id}`: progress grid, comparison rows and knee‑chart series;
   - `POST /api/schemes/{id}/stop`; `GET /api/schemes` (history).
-  - It runs the same steps as `tools/tgen_suite.py` as ordinary runs (each one appears in History), one at a time, with the device sizes and MRAI variants from `deploy/duts.toml` and the knee rule from `tools/tgen/knee.py`.
+  - It runs the same steps as `tools/tgen_suite.py` as ordinary runs (each one appears in History), one at a time, with the device sizes and MRAI variants from the device table (Nodes & settings) and the knee rule from `tools/tgen/knee.py`.
   - Passwords are kept in memory for the scheme only.
 - **Topology (K12):** `GET /api/topology` (no secrets): nodes with management and test addresses and roles, devices with BGP and SSH addresses, model, AS and port, gateway, public address, emulated‑router range. The page draws it as one SVG and highlights the device in the running step.
 - **Open point:** the physical wiring between the Super6C board port ETH0 and the three devices (one lab switch? which ports?) is drawn as "Lab switch" until confirmed.
@@ -97,7 +97,7 @@ K12 approved by the user on 2026‑11‑12 ("this is it"); doc 04 is now v1.3.
 ## 10. P3c‑2 as built (2026‑11‑12)
 
 - **Controller** (`controller/tgen_controller/scheme.py`, `app.py`, `store.py`):
-  - `SchemeRunner` runs, for each chosen device in turn: connection test → smoke → rate series (one per MRAI variant in `deploy/duts.toml`, rates from the file, stops after the first rate past the knee, `tools/tgen/knee.py`) → scale ladder (stops at the first step that does not pass; timeouts from the measured delivery rate, as `tgen_suite.py`). Each step is an ordinary run (`establish → announce at the rate → withdraw`), so it appears in History with its own report.
+  - `SchemeRunner` runs, for each chosen device in turn: connection test → smoke → rate series (one per MRAI variant in the device table, rates from it, stops after the first rate past the knee, `tools/tgen/knee.py`) → scale ladder (stops at the first step that does not pass; timeouts from the measured delivery rate, as `tgen_suite.py`). Each step is an ordinary run (`establish → announce at the rate → withdraw`), so it appears in History with its own report.
   - A failed connection test or smoke skips the rest of that device when *Stop on failure* is on; the scheme goes on with the next device.
   - While a scheme runs, single runs and Push / Remove are refused (409). Stop scheme stops the running test within the usual 1.5 s and skips the rest. A controller restart marks an unfinished scheme failed.
   - Stored in SQLite (`schemes` table, one JSON document per scheme): plan, progress grid, results per device, comparison rows (K10), knee‑chart series (K11). **Passwords are not stored**: they are kept in memory for the scheme only, or come from `TGEN_DUT_PASSWORD_<PROFILE>` on the controller.

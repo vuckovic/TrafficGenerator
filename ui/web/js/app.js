@@ -869,7 +869,12 @@ function wire() {
   initReport({ phaseName: (p) => phaseName(p) });
   initTraffic({ S, loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() });
   initDutLogs({ phaseName: (p) => phaseName(p) });
-  initSettings({ busy: () => runActive() || schemeActive() });
+  initSettings({ busy: () => runActive() || schemeActive(), dutsChanged: async (duts) => {
+    S.duts = duts;
+    if (S.device !== "custom") pickDevice(S.duts[S.device] ? S.device : (Object.keys(S.duts)[0] || "custom"));
+    await loadScheme(S.duts, null);
+    renderAll();
+  } });
   initMrt({ onChange: applyMrt, seed: () => intOr("seed", 1) });
   $("device").addEventListener("change", (e) => pickDevice(e.target.value));
   $("snmpOn").addEventListener("change", renderSnmp);

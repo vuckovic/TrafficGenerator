@@ -503,6 +503,13 @@
 <p class="small" id="nodesMsg" style="margin:0" role="status"></p>
 <p class="small warn" id="verWarn" style="margin:0" hidden></p>
 </div>
+<section class="card" style="flex:1 1 100%" aria-labelledby="invH">
+<div class="row-sb"><h2 class="h2" id="invH" data-t="dutinv.title"></h2><button class="btn btn-sm btn-primary" type="button" id="invAdd" data-t="dutinv.add"></button></div>
+<p class="small" style="margin:0" data-t="dutinv.note"></p>
+<div class="tbl-box"><table><thead><tr><th class="th" data-t="dutinv.col.name"></th><th class="th" data-t="dutinv.col.label"></th><th class="th" data-t="dutinv.col.platform"></th><th class="th" data-t="dutinv.col.bgp"></th><th class="th" data-t="dutinv.col.ssh"></th><th class="th" data-t="dutinv.col.user"></th><th class="th" data-t="dutinv.col.asn"></th><th class="th" data-t="dutinv.col.role"></th><th class="th" data-t="dutinv.col.link"></th><th class="th" data-t="dutinv.col.max_routes"></th><th class="th" data-t="dutinv.col.password"></th><th class="th"></th></tr></thead><tbody id="invBody"></tbody></table></div>
+<p class="small" id="invMsg" style="margin:0" role="status"></p>
+<p class="small mono" id="invFile" style="margin:0;color:#8A8AA3"></p>
+</section>
 <section class="card" style="flex:1 1 480px" aria-labelledby="limH">
 <h2 class="h2" id="limH" data-t="settings.safety"></h2>
 <p class="small" style="margin:0" data-t="settings.safety.note"></p>
@@ -572,6 +579,45 @@
 </div>
 <p class="small bad" id="mrtErr" role="alert" hidden style="margin:0"></p>
 <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" value="cancel" data-t="common.cancel"></button><button class="btn" type="button" id="mrtPreview" data-t="mrt.preview"></button><button class="btn btn-primary" type="button" id="mrtUse" data-t="mrt.use"></button></div>
+</form></dialog>
+
+<dialog id="invDialog" aria-labelledby="invDh" style="max-width:760px"><form method="dialog" id="invForm" style="display:flex;flex-direction:column;gap:12px" novalidate>
+<h2 class="h2" id="invDh"></h2>
+<h3 class="lbl" style="margin:4px 0 0;font-weight:700;color:#262640" data-t="dutinv.sec.device"></h3>
+<div class="grid4" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<div class="field"><label class="lbl" for="invName" data-t="dutinv.name"></label><input class="inp mono" id="invName" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" autocomplete="off"></div>
+<div class="field" style="grid-column:span 2"><label class="lbl" for="invLabel" data-t="dutinv.label"></label><input class="inp" id="invLabel" maxlength="120" data-t-ph="dutinv.label.ph"></div>
+<div class="field"><label class="lbl" for="invAdapter" data-t="dutinv.adapter"></label><select class="inp" id="invAdapter"><option value="mikrotik" data-t="dut.platform.mikrotik"></option><option value="cisco" data-t="dut.platform.cisco"></option><option value="bird-ssh" data-t="dut.platform.bird"></option><option value="frr" data-t="dutinv.adapter.frr"></option><option value="quagga" data-t="dutinv.adapter.quagga"></option></select></div>
+<div class="field"><label class="lbl" for="invPeer" data-t="dutinv.peer_ip"></label><input class="inp mono" id="invPeer" required placeholder="10.100.0.200" autocomplete="off"></div><div class="field"><label class="lbl" for="invAsn" data-t="dutinv.asn"></label><input class="inp mono" id="invAsn" inputmode="numeric" placeholder="64500"></div>
+<div class="field"><label class="lbl" for="invRole" data-t="dutinv.role"></label><select class="inp" id="invRole"><option value="router" data-t="dut.role.router"></option><option value="route_server" data-t="dut.role.route_server"></option><option value="route_reflector" data-t="dut.role.route_reflector"></option></select></div>
+</div>
+<h3 class="lbl" style="margin:4px 0 0;font-weight:700;color:#262640" data-t="dutinv.sec.access"></h3>
+<div class="grid4">
+<div class="field"><label class="lbl" for="invSsh" data-t="dutinv.ssh_host"></label><input class="inp mono" id="invSsh" data-t-ph="dutinv.ssh_host.ph" autocomplete="off"></div><div class="field"><label class="lbl" for="invSshPort" data-t="dutinv.ssh_port"></label><input class="inp mono" id="invSshPort" inputmode="numeric" placeholder="22"></div><div class="field"><label class="lbl" for="invUser" data-t="dutinv.user"></label><input class="inp mono" id="invUser" autocomplete="off"></div><div class="field"><label class="lbl" for="invIface" data-t="dutinv.interface"></label><input class="inp mono" id="invIface" data-t-ph="dutinv.interface.ph"></div>
+</div>
+<label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:500"><input id="invLegacy" type="checkbox" style="accent-color:#4F3FA8;width:18px;height:18px;margin:0"><span data-t="dutinv.ssh_legacy"></span></label>
+<p class="small mono" id="invPwHint" style="margin:0"></p>
+<h3 class="lbl" style="margin:4px 0 0;font-weight:700;color:#262640" data-t="dutinv.sec.limits"></h3>
+<div class="grid4">
+<div class="field"><label class="lbl" for="invLink" data-t="dutinv.link"></label><input class="inp mono" id="invLink" inputmode="numeric" placeholder="1000"></div><div class="field"><label class="lbl" for="invMaxRoutes" data-t="dutinv.max_routes"></label><input class="inp mono" id="invMaxRoutes" inputmode="numeric"></div><div class="field"><label class="lbl" for="invGuard" data-t="dutinv.mem_guard"></label><input class="inp mono" id="invGuard" inputmode="decimal" placeholder="0"></div><div class="field"><label class="lbl" for="invMrai" data-t="dutinv.mrai"></label><input class="inp mono" id="invMrai" inputmode="decimal" data-t-ph="dutinv.mrai.ph"></div>
+<div class="field"><label class="lbl" for="invDevMrai"><span data-t="dutinv.device_mrai"></span> <span class="tip" data-t-title="dutinv.device_mrai.tip">i</span></label><input class="inp mono" id="invDevMrai" inputmode="decimal" placeholder="0"></div>
+</div>
+<h3 class="lbl" style="margin:4px 0 0;font-weight:700;color:#262640" data-t="dutinv.sec.snmp"></h3>
+<div class="grid4" style="align-items:end">
+<label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:500;grid-column:span 2"><input id="invSnmp" type="checkbox" style="accent-color:#4F3FA8;width:18px;height:18px;margin:0"><span data-t="dutinv.snmp"></span></label>
+<div class="field"><label class="lbl" for="invSnmpHost" data-t="dutinv.snmp_host"></label><input class="inp mono" id="invSnmpHost" data-t-ph="dutinv.ssh_host.ph" autocomplete="off"></div><div class="field"><label class="lbl" for="invSnmpPort" data-t="dutinv.snmp_port"></label><input class="inp mono" id="invSnmpPort" inputmode="numeric" placeholder="161"></div>
+</div>
+<h3 class="lbl" style="margin:4px 0 0;font-weight:700;color:#262640" data-t="dutinv.sec.scheme"></h3>
+<p class="small" style="margin:0" data-t="dutinv.scheme.hint"></p>
+<div class="grid4">
+<div class="field"><label class="lbl" for="invSmR" data-t="dutinv.smoke"></label><div style="display:flex;gap:6px;align-items:center"><input class="inp mono" id="invSmR" inputmode="numeric" placeholder="12" style="min-width:0"><span>×</span><input class="inp mono" id="invSmP" inputmode="numeric" placeholder="1000" style="min-width:0"></div></div>
+<div class="field"><label class="lbl" for="invSeR" data-t="dutinv.series"></label><div style="display:flex;gap:6px;align-items:center"><input class="inp mono" id="invSeR" inputmode="numeric" placeholder="12" style="min-width:0"><span>×</span><input class="inp mono" id="invSeP" inputmode="numeric" placeholder="100" style="min-width:0"></div></div>
+<div class="field"><label class="lbl" for="invRates" data-t="dutinv.rates"></label><input class="inp mono" id="invRates" data-t-ph="dutinv.rates.ph"></div>
+<div class="field"><span class="lbl" data-t="dutinv.series_mrai"></span><div style="display:flex;gap:12px;align-items:center;height:40px;font-size:13px"><label style="display:flex;gap:6px;align-items:center"><input id="invSerDef" type="checkbox" checked style="accent-color:#4F3FA8;width:16px;height:16px;margin:0"><span data-t="dutinv.series_mrai.default"></span></label><label style="display:flex;gap:6px;align-items:center"><input id="invSerZero" type="checkbox" style="accent-color:#4F3FA8;width:16px;height:16px;margin:0"><span data-t="dutinv.series_mrai.zero"></span></label></div></div>
+</div>
+<div class="field"><label class="lbl" for="invScale" data-t="dutinv.scale"></label><input class="inp mono" id="invScale" data-t-ph="dutinv.scale.ph"></div>
+<p class="small bad" id="invErr" role="alert" hidden style="margin:0"></p>
+<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" type="button" id="invCancel" data-t="common.cancel"></button><button class="btn btn-primary" type="button" id="invSave" data-t="dutinv.save"></button></div>
 </form></dialog>
 
 <dialog id="pwDialog">
