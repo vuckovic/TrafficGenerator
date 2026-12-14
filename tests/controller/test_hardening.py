@@ -162,3 +162,27 @@ def test_health_peak_time():
     h._max("cpu_pct", 50)
     h._max("cpu_pct", 20)
     assert h.run_max["cpu_pct"] == 50 and "cpu_pct_at_s" in h.run_max
+
+
+def test_mikrotik_dataplane_settings():
+    """P7b: blackhole for the pools and redirects off on RouterOS, both undone."""
+    from tgen.dut.mikrotik import MikroTik
+    calls = []
+
+    class Fake(MikroTik):
+        def run(self, command, timeout=60, check=True):
+            calls.append(command)
+            if command == "/ip settings print":
+                return "  send-redirects: yes\n  accept-redirects: no\n"
+            if "count-only" in command:
+                return "0\n"
+            return ""
+    d = Fake("192.0.2.1", "admin")
+    st = d.dataplane_prepare("10.100.0.111", ["10.0.0.0/8"])
+    assert st["redirects"] and len(st["routes"]) == 1
+    assert "/ip settings set send-redirects=no" in calls
+    assert any("blackhole distance=254" in c and "10.0.0.0/8" in c for c in calls)
+    calls.clear()
+    done = d.dataplane_restore(st)
+    assert any('remove [find where comment="tgen-discard"]' in c for c in calls)
+    assert "/ip settings set send-redirects=yes" in calls and len(done) == 2

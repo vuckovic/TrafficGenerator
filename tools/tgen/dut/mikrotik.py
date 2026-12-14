@@ -156,6 +156,39 @@ class MikroTik(Dut):
         clock = " ".join(self.run("/system clock print", check=False).split())
         return f"# device clock at collection: {clock}\n" + "\n".join(keep) + "\n"
 
+    # ---------------------------------------------------------------- data plane (P7b)
+    def dataplane_prepare(self, dut_ip: str, pools: list[str], interface: str | None = None) -> dict:
+        """The RouterOS counterpart of the Cisco settings (P6d), undone by dataplane_restore():
+        - ICMP redirects off (`/ip settings send-redirects=no`): test traffic leaves the port it
+          came in on, and the 400 MHz CPU would answer every packet with a redirect;
+        - a blackhole route for the router prefix pools at distance 254, comment tgen-discard, so
+          traffic to withdrawn prefixes is dropped and never follows the default route."""
+        import ipaddress
+        state: dict = {"interface": "ip settings", "redirects": False, "unreachables": False, "routes": [],
+                       "platform": "mikrotik"}
+        st = self.run("/ip settings print", check=False)
+        if re.search(r"send-redirects:\s*yes", st):
+            self.run("/ip settings set send-redirects=no")
+            state["redirects"] = True
+        for pool in pools:
+            n = str(ipaddress.ip_network(pool, strict=False))
+            have = self.run(f'/ip route print count-only where dst-address="{n}" and comment="{TAG}-discard"',
+                            check=False).strip()
+            if have in ("", "0"):
+                self.run(f'/ip route add dst-address={n} blackhole distance=254 comment="{TAG}-discard"')
+            state["routes"].append(f"no blackhole route {n} (comment {TAG}-discard)")
+        return state
+
+    def dataplane_restore(self, state: dict) -> list[str]:
+        done = []
+        if state.get("routes"):
+            self.run(f'/ip route remove [find where comment="{TAG}-discard"]', check=False)
+            done += [f"removed {r[3:]}" for r in state["routes"]]
+        if state.get("redirects"):
+            self.run("/ip settings set send-redirects=yes", check=False)
+            done.append("ICMP redirects back on")
+        return done
+
 
 def mib_pct(free: str, total: str) -> float | None:
     """'30.2MiB', '128.0MiB' -> 23.6"""
