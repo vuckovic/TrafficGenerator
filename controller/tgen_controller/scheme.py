@@ -100,6 +100,8 @@ class SchemeRunner:
         from tgen import inventory
         if self.active():
             raise SchemeError(f"scheme {self.doc['id']} is running")
+        if self.engine.owner:
+            raise SchemeError(f"advisor sweep {self.engine.owner} is running")
         if self.engine.task and not self.engine.task.done():
             raise SchemeError(f"run {self.engine.ctx.id} is active")
         inv = inventory.load()

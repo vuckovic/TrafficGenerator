@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS phases (run_id TEXT, idx INTEGER, type TEXT, params T
 CREATE TABLE IF NOT EXISTS events (run_id TEXT, t_ms INTEGER, kind TEXT, severity TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS ticks (run_id TEXT, t_ms INTEGER, data TEXT);
 CREATE TABLE IF NOT EXISTS schemes (id TEXT PRIMARY KEY, state TEXT, created_ms INTEGER, data TEXT);
+CREATE TABLE IF NOT EXISTS sweeps (id TEXT PRIMARY KEY, state TEXT, created_ms INTEGER, data TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS events_run ON events (run_id, t_ms);
 CREATE INDEX IF NOT EXISTS ticks_run ON ticks (run_id, t_ms);
@@ -100,6 +101,26 @@ class Store:
         for r in self._x("SELECT id, created_ms, data FROM schemes WHERE state='running'").fetchall():
             d = json.loads(r["data"]); d["state"] = "failed"; d["error"] = "controller restarted during the scheme"
             self.save_scheme(r["id"], "failed", r["created_ms"], d); out.append(r["id"])
+        return out
+
+    # advisor sweeps (P7f): one JSON document each
+    def save_sweep(self, aid: str, state: str, created_ms: int, data: dict) -> None:
+        self._x("INSERT OR REPLACE INTO sweeps (id, state, created_ms, data) VALUES (?,?,?,?)",
+                (aid, state, created_ms, json.dumps(data)))
+
+    def sweep(self, aid: str) -> dict | None:
+        r = self._x("SELECT data FROM sweeps WHERE id=?", (aid,)).fetchone()
+        return json.loads(r["data"]) if r else None
+
+    def sweeps(self, limit: int = 20) -> list[dict]:
+        return [json.loads(r["data"]) for r in
+                self._x("SELECT data FROM sweeps ORDER BY created_ms DESC LIMIT ?", (limit,))]
+
+    def fail_unfinished_sweeps(self) -> list[str]:
+        out = []
+        for r in self._x("SELECT id, created_ms, data FROM sweeps WHERE state='running'").fetchall():
+            d = json.loads(r["data"]); d["state"] = "failed"; d["error"] = "controller restarted during the sweep"
+            self.save_sweep(r["id"], "failed", r["created_ms"], d); out.append(r["id"])
         return out
 
     # phases, events, ticks
