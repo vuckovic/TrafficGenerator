@@ -37,9 +37,10 @@ Computed on the controller from the finished profiles; the page translates them.
 
 | Advice | When |
 |---|---|
+| generator set the worst result | the worst profile is flagged "senders fell short"; it is then left out of the comparisons below |
 | best / worst profile | always (worst when there are 2+ profiles); ranked by throughput in Mbit/s L1, then p99 latency |
 | no profile passed | the best throughput is 0 |
-| DUT not the bottleneck | every profile passed at the top rate |
+| DUT not the bottleneck | every profile the senders could drive passed at the top rate |
 | profile matters | worst < 90 % of best |
 | packet‑rate limit | size varied, and the kpps at throughput of the profiles below the top are within ±15 % of their median |
 | small frames | size varied, and 64/128 B average < 90 % of the best size |
@@ -64,3 +65,16 @@ Code: `controller/tgen_controller/advisor.py`, `ui/web/js/advisor.js`, tests `te
 - Unit tests: 8 (value parsing, plan checks, the binary search, L2 shares, trial verdicts and flags, the runner against a model DUT that forwards 200 kpps: 64 B ≈ 134 Mbit/s, 512 B ≈ 851, 1518 B at the top rate; the packet‑rate advice at 200 kpps).
 - Browser end to end: agents for CMNODE01–05 in the container, CMNODE06 (sink) in its own network namespace, a model DUT in a third namespace (Linux forwarding, `tbf` 100 Mbit/s), controller and Chromium. Sweep of size 64/512/1518, top 300 Mbit/s, 10 % resolution, 10 s trials: 512 B and 1518 B found 93.8 Mbit/s (the tbf limit, 5 trials each); 64 B was limited by the veth senders (flagged, 140 Mbit/s actually sent). A second sweep, size × flows, worked the same. Start buttons are disabled during the sweep, other runs get 409, Apply sets the form, English and Serbian checked.
 - **Not yet run on the cluster.** Suggested first check: next hop = the ASR‑920 (10.100.0.200), senders CMNODE01–05, sink CMNODE06, vary packet size 64, 512, 1518, imix, top 992, 30 s trials (about 30 min). The DUT needs a static route for the destination subnet (198.19.0.0/16 by default) towards CMNODE06 (10.100.0.16), and one back for the source subnet is not needed. Without that route every trial loses everything and the advice says "no profile passed".
+
+## 6. First cluster sweep (2026‑12‑15)
+
+`a-20261215-092844`: ASR‑920 as next hop, senders CMNODE01–05, sink CMNODE06, packet size 64 / 512 / 1518 / IMIX, top 992 Mbit/s L1, 2 % resolution, 0 loss, 30 s trials.
+
+| Profile | Throughput (Mbit/s L1) | L2 | kpps | Latency p50 / p99 (µs) | Trials |
+|---|---|---|---|---|---|
+| 64 B | 325.5 (senders fell short) | 248.0 | 484.4 | 84 / 1 728 | 7 |
+| 512 B | ≥ 992 | 954.7 | 233.1 | 136 / 232 | 1 |
+| 1518 B | ≥ 992 | 979.1 | 80.6 | 248 / 336 | 1 |
+| IMIX | ≥ 992 | 940.0 | 324.7 | 184 / 272 | 1 |
+
+The ASR‑920 forwards line rate with no loss at 512 B, 1518 B and IMIX. At 64 B the five senders reach about 484 kpps together, a third of the 1.49 Mpps line rate, so this sweep does not measure the ASR‑920's 64 B limit. The advice at the time said "small frames lower the throughput"; that was the generator's limit, so since then a profile flagged "senders fell short" is left out of the comparisons.

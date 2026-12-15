@@ -174,3 +174,15 @@ def test_generator_limited_profile_counts_what_was_sent(tmp_path):
         {"rate_mbps": 992.0, "measured": True, "passed": True, "gen_limited": True, "tx_l2_mbps": 152.4, "kpps": 300.0}]}
     adv._finish_profile(p)
     assert p["throughput_mbps"] == pytest.approx(200.0, abs=0.1) and not p["at_top"] and p["gen_limited"]
+
+
+def test_generator_limited_worst_profile_is_not_blamed_on_the_dut():
+    from tgen_controller.advisor import advise
+    mk = lambda size, tp, top, gen, kpps: {"state": "done", "values": {"size": size}, "label": f"size {size}",
+                                           "throughput_mbps": tp, "at_top": top, "gen_limited": gen, "kpps": kpps, "p99_us": 200}
+    d = {"search": dict(SEARCH), "dims": [{"param": "size", "values": ["64", "512", "1518", "imix"]}],
+         "profiles": [mk("64", 325.5, False, True, 484.4), mk("512", 992, True, False, 233.1),
+                      mk("1518", 992, True, False, 80.6), mk("imix", 992, True, False, 324.7)]}
+    keys = [a["k"] for a in advise(d)["advice"]]
+    assert "gen_worst" in keys and "all_top" in keys
+    assert "spread" not in keys and "small_frames" not in keys
