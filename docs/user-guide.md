@@ -2,9 +2,9 @@
 
 TrafficGenerator emulates up to 600 BGP routers and up to 1 Gbit/s of crafted traffic on a six-node Raspberry Pi CM5 cluster (DeskPi Super6C). It benchmarks a device under test (DUT), such as a router or a route server: how fast it takes in and passes on routes, how it behaves when sessions flap, and what happens to traffic through it meanwhile.
 
-This guide is for the person who runs it. The design and the measurements are described in `docs/03`–`docs/13`.
+This guide is for the person who runs it. The design and the measurements are described in `docs/03`–`docs/14`.
 
-Contents: 1 Install and update · 2 First login · 3 The tabs · 4 Running a benchmark · 5 Traffic runs · 6 MRT import · 7 Test scheme · 8 Reading a report · 9 Safety limits · 10 Backup, storage and versions · 11 Troubleshooting
+Contents: 1 Install and update · 2 First login · 3 The tabs · 4 Running a benchmark · 5 Traffic runs (5.1 Advisor) · 6 MRT import · 7 Test scheme · 8 Reading a report · 9 Safety limits · 10 Backup, storage and versions · 11 Troubleshooting
 
 ---
 
@@ -55,11 +55,11 @@ Open **https://bgp.elfak.net:8443** (from the lab: the same address; Caddy holds
 |---|---|
 | **Benchmark** | One BGP run against a DUT: device, routers, scenario, optional traffic. The live view appears here while a run is active. |
 | **Test scheme** | The standard measurement series (connection test, smoke, rate series, scale) on one or more devices, one after another, with a comparison and a knee chart. |
-| **Traffic** | A traffic-only run (TCP/IP or BGP stateless) from chosen senders into a sink node, e.g. the AC2 1 Gbit/s test. |
+| **Traffic** | A traffic-only run (TCP/IP or BGP stateless) from chosen senders into a sink node, e.g. the AC2 1 Gbit/s test, and the Advisor sweep. |
 | **Reports** | The report of a finished run: verdict, key figures, figures F1–F12, export. |
 | **DUT logs** | The DUT's own log lines for a run, aligned to our timeline. |
 | **History** | Every run: open the report, re-run with the same settings, pin, delete. |
-| **Nodes & settings** | Node status, restart an agent, safety limits, storage, password. |
+| **Nodes & settings** | Node status, restart an agent, the devices under test, safety limits, storage, password. |
 
 Only one run (or scheme) is active at a time. The top bar shows its state (IDLE, RUNNING, STOPPED) and the **Stop** button. Stop ends a run within about one second: every emulated router closes its session, the DUT configuration is removed and the report is still written.
 
@@ -143,7 +143,7 @@ The **Advisor** card under the Traffic form finds which traffic profile the DUT 
 2. Under **Vary**, pick one setting (packet size, flows per node, protocol mix, address selection, DSCP or traffic shape) and the values to try, comma separated. Optionally pick a second setting; every combination becomes a profile (at most 24).
 3. Set the **top rate** (or press **From form**), the lowest rate, the resolution, the loss allowed (RFC 2544: 0) and the trial duration. The line under the fields shows how many trial runs that means and roughly how long it takes.
 4. Press **Start sweep**. For each profile the controller runs a trial at the top rate; if frames are lost it halves the interval until it is narrower than the resolution. Every trial is an ordinary traffic run in History. Other runs and test schemes wait until the sweep ends, and **Stop sweep** (or Stop in the header) ends it.
-5. The table shows each profile's throughput (the highest rate without loss), latency at that rate and the number of trials, with the best row green and the worst amber. **Advice** explains the result: a packet-rate limit, too few or too many flows, bursts, DSCP queues, and when the senders or the sink rather than the DUT set the limit.
+5. The table shows each profile's throughput (the highest rate without loss), latency at that rate and the number of trials, with the best row green and the worst amber. When every profile reaches the same throughput (for example all at line rate), no row is marked worst and the best is the one with the lowest p99 latency. A profile flagged *senders fell short* is only a lower bound for the DUT and is left out of the comparisons. **Advice** explains the result: a packet-rate limit, too few or too many flows, bursts, DSCP queues, and when the senders or the sink rather than the DUT set the limit.
 6. **Apply** (or **Apply the best profile to the form**) loads a profile with its throughput as the rate into the Traffic form.
 
 For published figures, use trials of at least 60 s and report the best and the worst profile together.
@@ -206,7 +206,7 @@ Per device: the **route limit** and the **memory guard** (minimum % free on the 
 
 ## 10. Backup, storage and versions
 
-- **Backup:** `sudo tgen-controller backup` writes `/var/backups/tgen-<time>.tar.gz`. It contains runs, MRT dumps, the database, the session key, the DUT host keys and `controller.toml`, and works while the controller runs. Add `--no-mrt` to leave out large dumps.
+- **Backup:** `sudo tgen-controller backup` writes `/var/backups/tgen-<time>.tar.gz`. It contains runs, MRT dumps, the database, the session key, the DUT host keys, the device table and `controller.toml`, and works while the controller runs. Add `--no-mrt` to leave out large dumps.
 - **Restore:**
   ```bash
   sudo systemctl stop tgen-controller
