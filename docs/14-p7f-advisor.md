@@ -38,7 +38,7 @@ Computed on the controller from the finished profiles; the page translates them.
 | Advice | When |
 |---|---|
 | generator set the worst result | the worst profile is flagged "senders fell short"; it is then left out of the comparisons below |
-| best / worst profile | always (worst when there are 2+ profiles); ranked by throughput in Mbit/s L1, then p99 latency |
+| best / worst profile | always (worst when there are 2+ profiles and their throughputs differ); ranked by throughput in Mbit/s L1, then p99 latency |
 | no profile passed | the best throughput is 0 |
 | DUT not the bottleneck | every profile the senders could drive passed at the top rate |
 | profile matters | worst < 90 % of best |
@@ -78,3 +78,5 @@ Code: `controller/tgen_controller/advisor.py`, `ui/web/js/advisor.js`, tests `te
 | IMIX | ≥ 992 | 940.0 | 324.7 | 184 / 272 | 1 |
 
 The ASR‑920 forwards line rate with no loss at 512 B, 1518 B and IMIX. At 64 B the five senders reach about 484 kpps together, a third of the 1.49 Mpps line rate, so this sweep does not measure the ASR‑920's 64 B limit. The advice at the time said "small frames lower the throughput"; that was the generator's limit, so since then a profile flagged "senders fell short" is left out of the comparisons.
+
+Second sweep `a-20261215-100242` (ASR‑920, IMIX, flows per node 1 / 16 / 256 / 10 000, top 992): every profile passed at the top rate on the first trial (940.0 Mbit/s L2, 324.7 kpps), p99 latency 184–216 µs. The ASR‑920 forwards IMIX at line rate whatever the flow count, from 5 to 50 000 flows in total. With every throughput equal, the page now marks no worst profile.
