@@ -117,6 +117,7 @@ class Traffic(BaseModel):
     senders: list[str] = ["CMNODE01", "CMNODE02", "CMNODE03", "CMNODE04", "CMNODE05"]
     sink: str | None = "CMNODE06"                      # S2; None = no sink (e.g. the DUT discards)
     next_hop: str | None = None                        # T4: an IPv4 on the test network; None = the sink
+    dut: str | None = Field(None, max_length=120)      # label of the device the traffic goes through (UI, reports only)
     rate_mbps: float | None = Field(190, gt=0)         # T1: total L1 Mbit/s, split by node weight
     rate_kpps: float | None = Field(None, gt=0)        # T1 alternative: total kpps
     split: Literal["weighted", "equal"] = "weighted"   # T3: weighted keeps CMNODE01 at 0.7 (spec §10.2)

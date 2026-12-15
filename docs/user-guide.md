@@ -4,7 +4,7 @@ TrafficGenerator emulates up to 600 BGP routers and up to 1 Gbit/s of crafted tr
 
 This guide is for the person who runs it. The design and the measurements are described in `docs/03`–`docs/14`.
 
-Contents: 1 Install and update · 2 First login · 3 The tabs · 4 Running a benchmark · 5 Traffic runs (5.1 Advisor) · 6 MRT import · 7 Test scheme · 8 Reading a report · 9 Safety limits · 10 Backup, storage and versions · 11 Troubleshooting
+Contents: 1 Install and update · 2 First login · 3 The tabs · 4 Running a benchmark · 5 Traffic modeler (5.1 Advisor) · 6 MRT import · 7 Multi-device testing · 8 Reading a report · 9 Safety limits · 10 Backup, storage and versions · 11 Troubleshooting
 
 ---
 
@@ -54,14 +54,22 @@ Open **https://bgp.elfak.net:8443** (from the lab: the same address; Caddy holds
 | Tab | What it is for |
 |---|---|
 | **Benchmark** | One BGP run against a DUT: device, routers, scenario, optional traffic. The live view appears here while a run is active. |
-| **Test scheme** | The standard measurement series (connection test, smoke, rate series, scale) on one or more devices, one after another, with a comparison and a knee chart. |
-| **Traffic** | A traffic-only run (TCP/IP or BGP stateless) from chosen senders into a sink node, e.g. the AC2 1 Gbit/s test, and the Advisor sweep. |
+| **Multi-device testing** | The same BGP benchmark run automatically on several devices with fixed steps (connection test, smoke, rate series, scale), one after another, with a comparison and a knee chart. |
+| **Traffic modeler** | A data-plane run (TCP/IP or BGP stateless packets, no BGP sessions) from chosen senders through the DUT into a sink node, e.g. the AC2 1 Gbit/s test, and the Advisor sweep. |
 | **Reports** | The report of a finished run: verdict, key figures, figures F1–F12, export. |
 | **DUT logs** | The DUT's own log lines for a run, aligned to our timeline. |
 | **History** | Every run: open the report, re-run with the same settings, pin, delete. |
 | **Nodes & settings** | Node status, restart an agent, the devices under test, safety limits, storage, password. |
 
-Only one run (or scheme) is active at a time. The top bar shows its state (IDLE, RUNNING, STOPPED) and the **Stop** button. Stop ends a run within about one second: every emulated router closes its session, the DUT configuration is removed and the report is still written.
+The three test pages start with a box that says **what is tested**, **what kind of test** it is and **which device** is under test:
+
+| Page | What is tested | Kind of test | Device |
+|---|---|---|---|
+| Benchmark | How one device takes in BGP routes and passes them on, converges, and copes with flaps | Control plane (BGP sessions), one run with the load you set | The device chosen in *Device under test* |
+| Multi-device testing | The same, on several devices, to compare sustainable rate, knee and scale | Control plane, fixed steps for every device; the Benchmark settings are not used | The devices you tick |
+| Traffic modeler | How the device forwards packets: throughput, loss, latency | Data plane (packets, no BGP sessions) | The same device as on Benchmark (one shared choice) |
+
+Only one run (or multi-device test) is active at a time. The top bar shows its state (IDLE, RUNNING, STOPPED) and the **Stop** button. Stop ends a run within about one second: every emulated router closes its session, the DUT configuration is removed and the report is still written.
 
 ## 4. Running a benchmark
 
@@ -126,9 +134,13 @@ Press **Start run** and enter the password. The live view shows:
 
 When the run ends, the strip at the top links to the report.
 
-## 5. Traffic runs
+## 5. Traffic modeler
 
-The **Traffic** tab runs traffic without BGP sessions.
+![Traffic modeler](user-guide/traffic.png)
+
+The **Traffic modeler** tab sends crafted packets through the DUT, without BGP sessions.
+
+- **Device under test** (box at the top): the same choice as on the Benchmark page, so changing it on either page changes both. Choosing a device fills **Next-hop IP** with its address. The line under it says where the traffic goes; it warns when the next hop is not the chosen device, and when the next hop is empty (traffic goes straight to the sink, which tests only the generator). The device's name is kept with the run and shown in History and the report.
 
 - Presets: smoke (190 Mbit/s, 60 s), **AC2 IMIX** (992 Mbit/s L1, 11 min), AC2 1518 B, 64 B at 300 kpps, BGP stateless smoke, **AC2 BGP stateless**.
 - **Senders and sink:** CMNODE06 is the usual sink, and CMNODE01 is never offered as one.
@@ -142,7 +154,7 @@ The **Advisor** card under the Traffic form finds which traffic profile the DUT 
 1. Set up the Traffic form as for a normal run through the DUT: senders, sink, next hop. A sink is required, because loss is counted there.
 2. Under **Vary**, pick one setting (packet size, flows per node, protocol mix, address selection, DSCP or traffic shape) and the values to try, comma separated. Optionally pick a second setting; every combination becomes a profile (at most 24).
 3. Set the **top rate** (or press **From form**), the lowest rate, the resolution, the loss allowed (RFC 2544: 0) and the trial duration. The line under the fields shows how many trial runs that means and roughly how long it takes.
-4. Press **Start sweep**. For each profile the controller runs a trial at the top rate; if frames are lost it halves the interval until it is narrower than the resolution. Every trial is an ordinary traffic run in History. Other runs and test schemes wait until the sweep ends, and **Stop sweep** (or Stop in the header) ends it.
+4. Press **Start sweep**. For each profile the controller runs a trial at the top rate; if frames are lost it halves the interval until it is narrower than the resolution. Every trial is an ordinary traffic run in History. Other runs and multi-device tests wait until the sweep ends, and **Stop sweep** (or Stop in the header) ends it.
 5. The table shows each profile's throughput (the highest rate without loss), latency at that rate and the number of trials, with the best row green and the worst amber. When every profile reaches the same throughput (for example all at line rate), no row is marked worst and the best is the one with the lowest p99 latency. A profile flagged *senders fell short* is only a lower bound for the DUT and is left out of the comparisons. **Advice** explains the result: a packet-rate limit, too few or too many flows, bursts, DSCP queues, and when the senders or the sink rather than the DUT set the limit.
 6. **Apply** (or **Apply the best profile to the form**) loads a profile with its throughput as the rate into the Traffic form.
 
@@ -160,19 +172,21 @@ For published figures, use trials of at least 60 s and report the best and the w
 
 MRT prefixes are real public addresses. They are refused together with data-plane traffic, and on hardware DUTs unless *Allow MRT routes on hardware DUTs* is on in the safety limits.
 
-## 7. Test scheme
+## 7. Multi-device testing
 
-![Test scheme](user-guide/scheme.png)
+![Multi-device testing](user-guide/scheme.png)
+
+This page runs the Benchmark page's BGP test on several devices with the same fixed steps, so they can be compared side by side. Unlike Benchmark, you do not set the load: every device gets the steps and sizes shown below, and the Benchmark settings are not used.
 
 1. **Devices:** tick the devices (they run in the order shown) and type each one's SSH password. *Connection* turns green when the login works.
-2. **Sizes** shows what each step uses, from the device table (*Test scheme sizes* in its Edit dialog): smoke size, rate-series size and rates, MRAI variants, scale ladder.
+2. **Sizes** shows what each step uses, from the device table (*Multi-device test sizes* in its Edit dialog): smoke size, rate-series size and rates, MRAI variants, scale ladder.
 3. **Steps:**
    - Connection test;
    - Smoke (one run at max rate);
    - Rate series (paced runs from the lowest rate up until the knee; on Cisco once with the device's own MRAI and once with MRAI 0);
    - Scale (larger and larger tables until one fails).
 4. **Pause between runs** (30 s) and **Stop on failure** (a failed connection test or smoke skips the rest of that device).
-5. **Start scheme.** The estimate gives the expected duration (one to two hours for all three lab devices). Don't log in to the DUTs while it runs: the MikroTik's CPU is small.
+5. **Start multi-device test.** The estimate gives the expected duration (one to two hours for all three lab devices). Don't log in to the DUTs while it runs: the MikroTik's CPU is small.
 
 The result is a **comparison table** (sustainable rate, knee, deliveries/s, largest scale), exportable as CSV or Markdown, and a **knee chart** (delivered against offered, log/log). The knee is where the DUT falls behind: its output drops below 90 % of what is offered, or routes are still missing more than 5 s plus the device's MRAI after the last send.
 
@@ -214,7 +228,7 @@ Per device: the **route limit** and the **memory guard** (minimum % free on the 
   sudo systemctl start tgen-controller
   ```
   The current data is moved to `/var/lib/tgen.before-restore-<time>`, and nothing is deleted.
-- **Storage** (Nodes & settings): disk use, and the limits keep newest N runs (0 = no limit), runs at most N GB (10) and keep newest N MRT dumps (5). Old runs are deleted after each run, oldest first. **Pin** a run in History to keep it for ever. Runs that belong to a test scheme are always kept.
+- **Storage** (Nodes & settings): disk use, and the limits keep newest N runs (0 = no limit), runs at most N GB (10) and keep newest N MRT dumps (5). Old runs are deleted after each run, oldest first. **Pin** a run in History to keep it for ever. Runs that belong to a multi-device test are always kept.
 - **Versions:** `sudo -u tgen tgen-controller versions` lists the installed packages. If they differ (major.minor) from the versions the acceptance run passed with, the controller warns in its log and on the settings page.
 
 ![Nodes & settings](user-guide/settings.png)
@@ -228,7 +242,7 @@ Per device: the **route limit** and the **memory guard** (minimum % free on the 
 | `… is not in the allowed subnets` | The DUT address is outside the subnet allow-list | Add the subnet under Safety limits, or correct the DUT IP |
 | `… routes is above the route limit of …` | routers × prefixes exceeds the device's route limit | Fewer routers or prefixes, or raise the device's *Route limit* on Nodes & settings if the device can take it |
 | `MRT prefixes are real public addresses …` | MRT import to a hardware DUT | Use BIRD/FRR, or allow it under Safety limits |
-| `Another run is active` / `A test scheme is running` | Only one run at a time | Wait, or Stop it |
+| `Another run is active` / `A multi-device test is running` | Only one run at a time | Wait, or Stop it |
 | Sessions stay Idle on a Cisco after the routers moved nodes | The Cisco kept old ARP entries | The agents send gratuitous ARP; if it persists, `clear arp-cache` on the DUT |
 | No data-plane section in the report | The data-plane switch was off at Start | Turn on *Send data-plane traffic through the DUT*, check it before Start |
 | Report says "BIRD logged no session-up lines" | BIRD's `log` setting does not include trace messages | Put `log syslog all;` in `/etc/bird/bird.conf` |

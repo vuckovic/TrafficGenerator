@@ -291,6 +291,15 @@ function renderDut() {
   renderBadge();
   renderSnmp();
   splitLine();
+  renderPurpose();
+}
+
+/** the purpose cards: which device the Benchmark page tests, and the devices Multi-device testing can compare */
+function renderPurpose() {
+  const p = dutProfile(), ip = $("dutIp").value.trim();
+  $("pBenchDut").textContent = p ? `${p.label} · ${p.peer_ip}` : ip ? t("purpose.dut.custom", { ip }) : t("purpose.dut.custom_none");
+  const list = Object.values(S.duts).map((d) => d.label);
+  $("pSchemeDuts").textContent = t("purpose.scheme.duts", { n: list.length, list: list.join(", ") || "—" });
 }
 
 function mraiValue() {
@@ -877,7 +886,7 @@ function wire() {
     addEvent({ t_ms: Date.now(), kind: "run", severity: "info", text: t("history.rerun.done", { id: r.id }) });
   } });
   initReport({ phaseName: (p) => phaseName(p) });
-  initTraffic({ S, loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() || advisorActive() });
+  initTraffic({ S, pickDevice: (n) => pickDevice(n), loadRun: (id) => loadRun(id), renderAll: () => renderAll(), schemeActive: () => schemeActive() || advisorActive() });
   initAdvisor({ busy: () => runActive() || schemeActive(), changed: () => { renderTrafficLive(); renderBadge(); } });
   initDutLogs({ phaseName: (p) => phaseName(p) });
   initSettings({ busy: () => runActive() || schemeActive() || advisorActive(), dutsChanged: async (duts) => {
@@ -897,7 +906,7 @@ function wire() {
   $("dpOn").addEventListener("change", renderDp);
   $("ldOn").addEventListener("change", renderLoad);
   $("ldSink").addEventListener("change", renderLoad);
-  $("dutIp").addEventListener("input", () => renderPerNode(false));
+  $("dutIp").addEventListener("input", () => { renderPerNode(false); renderPurpose(); });
   $("preset").addEventListener("change", (e) => { if (e.target.value !== "custom") { pickPreset(e.target.value); renderScenario(); } });
   $("addPhase").addEventListener("click", addPhase);
   $("delPhase").addEventListener("click", delPhase);

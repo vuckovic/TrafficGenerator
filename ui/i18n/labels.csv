@@ -12,7 +12,7 @@ lang.select,label,Language,Језик
 lang.select.tip,tooltip,Interface language. Saved in this browser.,Језик интерфејса. Чува се у овом прегледачу.
 nav.main,aria,Main,Главни мени
 nav.benchmark,tab,Benchmark,Мерење
-nav.traffic,tab,Traffic,Саобраћај
+nav.traffic,tab,Traffic modeler,Моделовање саобраћаја
 nav.reports,tab,Reports,Извештаји
 nav.dut_logs,tab,DUT logs,Логови DUT‑а
 nav.history,tab,History,Историја
@@ -236,7 +236,7 @@ scenario.knee_limit,label,p99 latency limit for the knee (s),Граница p99 
 scenario.conv_target,label,Convergence target (s),Циљна конвергенција (s)
 scenario.allowed_missing,label,Allowed missing routes,Дозвољено руте које недостају
 scenario.timeline,heading,Timeline preview,Преглед временског тока
-traffic.title,heading,Data‑plane traffic,Саобраћај у равни података
+traffic.title,heading,Traffic model,Модел саобраћаја
 traffic.rate,label,Total target rate,Укупна циљна брзина
 traffic.duration_ramp,label,Duration / ramp‑up (s),Трајање / постепено повећање (s)
 traffic.split,label,Rate split,Расподела брзине
@@ -455,7 +455,7 @@ unit.prefixes_s,unit,prefixes/s,префикса/s
 unit.mbit_s,unit,Mbit/s,Mbit/s
 unit.kpps,unit,kpps,kpps
 unit.gb,unit,GB,GB
-nav.test_scheme,tab,Test scheme,Шема тестирања
+nav.test_scheme,tab,Multi-device testing,Тестирање више уређаја
 dut.device,label,Device,Уређај
 dut.device.tip,tooltip,The devices come from the inventory file deploy/duts.toml on CMNODE01. Choosing one fills in the fields below.,Уређаји се читају из датотеке deploy/duts.toml на CMNODE01. Избор уређаја попуњава поља испод.
 dut.device.note,text,"Devices come from deploy/duts.toml on CMNODE01. To add or change a device, edit that file; the list is re‑read when the page is reloaded. Values filled in from the device can be changed below for this run only — they are not written back.","Уређаји се читају из датотеке deploy/duts.toml на CMNODE01. Да бисте додали или изменили уређај, измените ту датотеку; списак се поново учитава при освежавању странице. Вредности попуњене из уређаја могу се испод изменити само за овај тест — не уписују се назад."
@@ -479,8 +479,6 @@ live.port.of,text,{mbps} Mb/s of {speed},{mbps} Mb/s од {speed}
 live.port.marks,text,marks at 70 % and 90 %,ознаке на 70 % и 90 %
 live.port.no_errors,text,No new port errors since the start of the run (input errors {in} · CRC {crc} · drops {drops}),Нема нових грешака на порту од почетка теста (input errors {in} · CRC {crc} · drops {drops})
 live.port.new_errors,text,New port errors since the start of the run: input errors {in} · CRC {crc} · drops {drops},Нове грешке на порту од почетка теста: input errors {in} · CRC {crc} · drops {drops}
-scheme.title,heading,Test scheme,Шема тестирања
-scheme.sub,text,"The standard comparison test of the test devices: connection test → smoke → rate series → scale, one device after another, one run at a time. The same as tools/tgen_suite.py.","Стандардни упоредни тест уређаја: провера везе → брзи тест → серија брзина → скалирање, уређај по уређај, један тест у једном тренутку. Исто што и tools/tgen_suite.py."
 scheme.k1.title,heading,How this test works,Како се тест спроводи
 scheme.k1.hide,button,Hide instructions,Сакриј упутство
 scheme.k1.show,button,Show instructions,Прикажи упутство
@@ -501,8 +499,8 @@ scheme.k1.step3.name,text,Rate series,Серија брзина
 scheme.k1.step3,text,"the same routers announce at increasing rates (prefixes per second per router). At each rate we measure how fast the device passes routes on. The knee is the first rate where the device falls behind: it delivers less than 90 % of what it is offered, or it is still sending more than 5 s (plus its MRAI) after the last route was sent. Cisco devices run the series twice: with their own advertisement interval (MRAI, real‑world behaviour) and with MRAI 0 (raw processing speed).","исти рутери оглашавају руте све већом брзином (префикса у секунди по рутеру). За сваку брзину мери се колико брзо уређај прослеђује руте. Тачка засићења је прва брзина при којој уређај заостаје: испоручи мање од 90 % понуђеног, или још шаље више од 5 s (плус свој MRAI) после последње послате руте. Cisco уређаји пролазе серију двапут: са сопственим интервалом оглашавања (MRAI, понашање у пракси) и са MRAI 0 (чиста брзина обраде)."
 scheme.k1.step4.name,text,Scale,Скалирање
 scheme.k1.step4,text,"more routers and prefixes at full speed, step by step, up to the device’s route limit, watching its free memory. The step stops early if memory drops below the device’s memory guard.","више рутера и префикса пуном брзином, корак по корак, до ограничења броја рута уређаја, уз праћење слободне меморије. Корак се прекида раније ако слободна меморија падне испод заштите меморије уређаја."
-scheme.devices,heading,Devices,Уређаји
-scheme.devices.note,text,From deploy/duts.toml. Passwords are used for this scheme only and not stored.,Из датотеке deploy/duts.toml. Лозинке се користе само за ову шему и не чувају се.
+scheme.devices,heading,Devices to compare,Уређаји за поређење
+scheme.devices.note,text,From deploy/duts.toml. Passwords are used for this test only and not stored.,Из датотеке deploy/duts.toml. Лозинке се користе само за овај тест и не чувају се.
 scheme.col.dev,column,Device,Уређај
 scheme.col.port,column,Port,Порт
 scheme.col.pw,column,Password,Лозинка
@@ -512,7 +510,7 @@ scheme.col.series,column,Rate series,Серија брзина
 scheme.col.mrai,column,MRAI variants,MRAI варијанте
 scheme.col.scale,column,Scale,Скалирање
 scheme.password.placeholder,label,not stored,не чува се
-scheme.steps,heading,Steps,Кораци
+scheme.steps,heading,Steps (the same for every device),Кораци (исти за сваки уређај)
 scheme.step1,label,Connection test,Провера везе
 scheme.step1.hint,text,read‑only check of each device,провера сваког уређаја само читањем
 scheme.step2,label,Smoke,Брзи тест
@@ -524,11 +522,11 @@ scheme.step4.hint,text,more routers and prefixes up to the route limit,више 
 scheme.sizes,heading,Sizes and MRAI variants from the file (read‑only),Величине и MRAI варијанте из датотеке (само за читање)
 scheme.pause,label,Pause between runs (s),Пауза између тестова (s)
 scheme.stop_on_failure,label,Stop on failure,Заустави при грешци
-scheme.stop_on_failure.tip,tooltip,A failed connection test or smoke skips the rest of that device; the scheme continues with the next one.,Неуспела провера везе или брзи тест прескаче остатак тог уређаја; шема наставља са следећим.
+scheme.stop_on_failure.tip,tooltip,A failed connection test or smoke skips the rest of that device; the test continues with the next device.,Неуспела провера везе или брзи тест прескаче остатак тог уређаја; тест се наставља са следећим уређајем.
 scheme.estimate,label,Estimated duration,Процењено трајање
 scheme.estimate.value,text,Remaining ≈ {left} · total ≈ {total},Преостало ≈ {left} · укупно ≈ {total}
-scheme.start,button,Start scheme,Покрени шему
-scheme.stop,button,Stop scheme,Заустави шему
+scheme.start,button,Start multi-device test,Покрени тест више уређаја
+scheme.stop,button,Stop multi-device test,Заустави тест више уређаја
 scheme.progress,heading,Progress,Напредак
 scheme.progress.col.conn,column,Connection,Веза
 scheme.progress.col.smoke,column,Smoke,Брзи тест
@@ -684,22 +682,22 @@ scheme.detail.skip_conn,text,connection test failed,провера везе ни
 scheme.detail.skip_smoke,text,smoke failed,брзи тест није прошао
 scheme.mrai.device_s,text,device default ({s} s),подразумевано за уређај ({s} s)
 scheme.mrai.zero,text,0 s,0 s
-scheme.last,text,Scheme {id} · {state} · {when},Шема {id} · {state} · {when}
-scheme.none_yet,text,No scheme has run yet: results appear here.,Ниједна шема још није покренута: резултати се приказују овде.
+scheme.last,text,Multi-device test {id} · {state} · {when},Тест више уређаја {id} · {state} · {when}
+scheme.none_yet,text,No multi-device test has run yet: results appear here.,Ниједан тест више уређаја још није покренут: резултати се приказују овде.
 scheme.empty_chart,text,The knee chart fills in as the rate series finish.,Графикон се попуњава како се серије брзина завршавају.
-scheme.stop_confirm,text,Stop the test scheme? The running test is stopped and the remaining steps are skipped.,"Зауставити шему? Текући тест се зауставља, а преостали кораци се прескачу."
-scheme.started,text,Test scheme {id} started.,Шема {id} је покренута.
-ui.strip.scheme,text,Test scheme {id}: {dev} · {step},Шема {id}: {dev} · {step}
-ui.strip.scheme_done,text,Test scheme finished.,Шема је завршена.
-ui.strip.scheme_stopped,text,Test scheme stopped.,Шема је заустављена.
-ui.strip.scheme_failed,text,Test scheme failed: {error},Шема није успела: {error}
+scheme.stop_confirm,text,Stop the multi-device test? The running test is stopped and the remaining steps are skipped.,"Зауставити тест више уређаја? Текући тест се зауставља, а преостали кораци се прескачу."
+scheme.started,text,Multi-device test {id} started.,Тест више уређаја {id} је покренут.
+ui.strip.scheme,text,Multi-device test {id}: {dev} · {step},Тест више уређаја {id}: {dev} · {step}
+ui.strip.scheme_done,text,Multi-device test finished.,Тест више уређаја је завршен.
+ui.strip.scheme_stopped,text,Multi-device test stopped.,Тест више уређаја је заустављен.
+ui.strip.scheme_failed,text,Multi-device test failed: {error},Тест више уређаја није успео: {error}
 ui.strip.scheme_link,link,results,резултати
-ui.start.scheme_busy,text,A test scheme is running: single runs wait until it ends.,Шема тестирања је у току: појединачни тестови чекају њен крај.
+ui.start.scheme_busy,text,A multi-device test is running: single runs wait until it ends.,Тест више уређаја је у току: појединачни тестови чекају његов крај.
 history.title,heading,Runs,Тестови
 history.search,label,"Search (name, run id, device)","Претрага (назив, ознака теста, уређај)"
 history.all,option,All,Сви
 history.type.single,option,Single run,Појединачни тест
-history.type.scheme,option,Test scheme,Шема тестирања
+history.type.scheme,option,Multi-device test,Тест више уређаја
 history.verdict.other,option,Stopped / failed / no verdict,Заустављен / неуспео / без оцене
 history.count,text,{n} of {m} runs,{n} од {m} тестова
 history.empty,text,No runs yet.,Још нема тестова.
@@ -764,12 +762,12 @@ report.figures_later,text,"Figures F1–F12 (convergence curves, latency CDF, kn
 report.title,text,{dut} · {name} · {routers} routers × {prefixes} prefixes,{dut} · {name} · {routers} рутера × {prefixes} префикса
 report.sub,text,DUT role: {role} · {nodes} nodes · controller {cv} · agent {av},Улога DUT‑а: {role} · {nodes} чворова · контролер {cv} · агент {av}
 report.meta,text,{id} · {date} · {dur} · {state},{id} · {date} · {dur} · {state}
-report.scheme,text,part of test scheme {id},део шеме {id}
+report.scheme,text,part of multi-device test {id},део теста више уређаја {id}
 settings.refresh,button,Refresh,Освежи
 settings.eee.tip,tooltip,Energy-Efficient Ethernet must be off on the test links (it adds wake-up delay). Read with ethtool on each node; — = not available.,Energy-Efficient Ethernet мора бити искључен на тестним линковима (додаје кашњење буђења). Чита се алатом ethtool на сваком чвору; — = није доступно.
 settings.restart.confirm,text,Restart the agent on {node}? It is back within a few seconds.,Поново покренути агента на {node}? Враћа се за неколико секунди.
 settings.restart.done,text,Agent on {node} is restarting.,Агент на {node} се поново покреће.
-settings.restart.busy,text,Not possible while a run or test scheme is active.,Није могуће док је тест или шема у току.
+settings.restart.busy,text,Not possible while a run or multi-device test is active.,Није могуће док је тест или тест више уређаја у току.
 settings.safety.note,text,Checked before every run and scheme step. A run above a limit is refused with the reason.,Проверавају се пре сваког теста и корака шеме. Тест изнад ограничења се одбија уз разлог.
 settings.max_routers_only,label,Max routers,Највише рутера
 settings.max_prefixes,label,Max prefixes in total (routers × prefixes),Највише префикса укупно (рутери × префикси)
@@ -1181,7 +1179,7 @@ ui.strip.advisor,text,Advisor sweep {id}: profile {i} of {n},Претрага с
 ui.strip.advisor_link,text,Open the Traffic tab,Отвори картицу Саобраћај
 ui.start.advisor_busy,text,An advisor sweep is running. Stop it on the Traffic tab first.,Претрага саветника је у току. Прво је зауставите на картици Саобраћај.
 dutinv.title,heading,Devices under test,Уређаји који се тестирају
-dutinv.note,text,"The routers offered on the Benchmark and Test scheme pages. Changes apply to the next run. Passwords and SNMP communities are not kept here: they are typed at start, or set on CMNODE01 in /etc/tgen/dut-passwords.env.",Рутери који се нуде на страницама Мерење и Шема тестирања. Измене важе од следећег теста. Лозинке и SNMP заједнице се овде не чувају: уносе се при покретању или се подешавају на CMNODE01 у /etc/tgen/dut-passwords.env.
+dutinv.note,text,"The routers offered on the Benchmark, Multi‑device testing and Traffic modeler pages. Changes apply to the next run. Passwords and SNMP communities are not kept here: they are typed at start, or set on CMNODE01 in /etc/tgen/dut-passwords.env.",Рутери који се нуде на страницама Мерење, Тестирање више уређаја и Моделовање саобраћаја. Измене важе од следећег теста. Лозинке и SNMP заједнице се овде не чувају: уносе се при покретању или се подешавају на CMNODE01 у /etc/tgen/dut-passwords.env.
 dutinv.add,button,Add device,Додај уређај
 dutinv.edit,button,Edit,Измени
 dutinv.delete,button,Remove,Уклони
@@ -1206,7 +1204,7 @@ dutinv.sec.device,heading,Device,Уређај
 dutinv.sec.access,heading,Management access,Приступ за управљање
 dutinv.sec.limits,heading,Limits and timing,Ограничења и времена
 dutinv.sec.snmp,heading,SNMP,SNMP
-dutinv.sec.scheme,heading,Test scheme sizes,Величине за шему тестирања
+dutinv.sec.scheme,heading,Multi-device test sizes,Величине за тест више уређаја
 dutinv.name,label,Name,Назив
 dutinv.name.tip,tooltip,"Short identifier: letters, digits, - and _. Used in reports and in the password variable name.","Кратак идентификатор: слова, цифре, - и _. Користи се у извештајима и у називу променљиве за лозинку."
 dutinv.label,label,Description,Опис
@@ -1252,3 +1250,26 @@ dutinv.delete.confirm,text,Remove {name} from the list? Past runs and reports ar
 dutinv.bad_scale,text,"Scale steps are written as routers x prefixes, e.g. 12x1000.","Кораци скалирања се пишу као рутери x префикси, нпр. 12x1000."
 dutinv.bad_pair,text,"Give both routers and prefixes, or neither.","Унесите и број рутера и број префикса, или ниједно."
 advisor.advice.gen_worst,text,"The worst result ({p}) was set by the senders, not the DUT: it carried everything we could send. The DUT's own limit there is higher and was not measured.","Најлошији резултат ({p}) је ограничио генератор, а не DUT: DUT је пренео све што смо могли да пошаљемо. Сопствено ограничење DUT‑а је ту веће и није измерено."
+purpose.aria,aria,What this page tests,Шта ова страница тестира
+purpose.what,label,What is tested,Шта се тестира
+purpose.kind,label,Kind of test,Врста теста
+purpose.dut,label,Device under test,Уређај под тестом
+purpose.duts,label,Devices under test,Уређаји под тестом
+purpose.bench.what,text,"How one device handles BGP: how fast it takes in routes from the emulated routers and passes them on, how long it takes to converge, and how it copes with flaps and withdrawals.","Како један уређај ради са BGP‑ом: колико брзо прима руте од емулираних рутера и прослеђује их даље, колико му треба да конвергира и како подноси осцилације и повлачења рута."
+purpose.bench.kind,text,Control plane (BGP sessions) · one device · one run with the load you set on this page.,Контролна раван (BGP сесије) · један уређај · један тест са оптерећењем које подесите на овој страници.
+purpose.bench.foot,text,"Use this page to try one device with your own settings. To run the same fixed steps on several devices and compare them, use Multi‑device testing. To test how the device forwards packets, use Traffic modeler.","На овој страници испробајте један уређај са сопственим подешавањима. Да бисте исте фиксне кораке извршили на више уређаја и упоредили их, користите Тестирање више уређаја. Да бисте тестирали како уређај прослеђује пакете, користите Моделовање саобраћаја."
+purpose.scheme.what,text,"The same BGP control‑plane benchmark as on the Benchmark page, run automatically on several devices so the results can be compared: sustainable rate, the knee, and how many routes each device holds.","Исто BGP мерење контролне равни као на страници Мерење, аутоматски извршено на више уређаја да би се резултати могли поредити: одржива брзина, тачка засићења и колико рута сваки уређај држи."
+purpose.scheme.kind,text,"Control plane (BGP sessions) · several devices, one after another · fixed steps started with one button.","Контролна раван (BGP сесије) · више уређаја, један за другим · фиксни кораци покренути једним дугметом."
+purpose.scheme.foot,text,"How it differs from Benchmark: you do not set the load here. Every device gets exactly the same steps and sizes (the tables below), and the settings on the Benchmark page are not used.","Разлика у односу на Мерење: оптерећење се овде не подешава. Сваки уређај добија потпуно исте кораке и величине (табеле испод), а подешавања са странице Мерење се не користе."
+purpose.scheme.duts,text,{n} devices from the inventory: {list}. Tick which ones to include below.,{n} уређаја из инвентара: {list}. Испод означите које укључујете.
+purpose.traffic.what,text,"How the device forwards packets: throughput, loss and latency of crafted traffic sent through it, measured at the sink node.","Како уређај прослеђује пакете: проток, губици и кашњење направљеног саобраћаја пуштеног кроз њега, мерени на чвору пријемнику."
+purpose.traffic.kind,text,"Data plane (packets, no BGP sessions) · one device · TCP/IP or stateless BGP packets, plus the Advisor's RFC 2544 sweep below.","Раван података (пакети, без BGP сесија) · један уређај · TCP/IP или BGP пакети без стања, уз саветникову RFC 2544 претрагу испод."
+purpose.traffic.linked,text,The same device as on the Benchmark page: changing it here changes it there. Choosing a device fills in the next hop with its address.,Исти уређај као на страници Мерење: промена овде мења и тамо. Избор уређаја попуњава следећи скок његовом адресом.
+purpose.dut.custom,text,Other device: {ip},Други уређај: {ip}
+purpose.dut.custom_none,text,Other device (enter its IP in DUT IP below),Други уређај (унесите његов IP у поље IP DUT‑а испод)
+purpose.traffic.custom,option,Other device: next‑hop IP below,Други уређај: IP следећег скока испод
+purpose.traffic.via,text,Traffic goes through {dut} at {ip} to the sink {sink}.,Саобраћај иде кроз {dut} на адреси {ip} до пријемника {sink}.
+purpose.traffic.via_nosink,text,"Traffic goes to {dut} at {ip}; no sink, so loss is not measured.","Саобраћај иде ка {dut} на адреси {ip}; нема пријемника, па се губици не мере."
+purpose.traffic.nodut,text,"No DUT: the next hop is empty, so traffic goes straight to the sink {sink}. This tests only the generator.","Нема DUT‑а: следећи скок је празан, па саобраћај иде директно ка пријемнику {sink}. Овако се тестира само генератор."
+purpose.traffic.mismatch,text,"The next hop {hop} is not the address of {dut} ({ip}), so the traffic will not go through it.","Следећи скок {hop} није адреса уређаја {dut} ({ip}), па саобраћај неће ићи кроз њега."
+purpose.traffic.other,text,another device at {hop},други уређај на адреси {hop}

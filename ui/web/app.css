@@ -217,3 +217,12 @@ header.top{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.92);bac
   .kpi.vert{min-height:156px}.kpi.vert>.kv{margin-top:18px}.kpi.vert>.lbl{font-size:12px}
   .kpi.hero{min-height:0}.hero-deco{width:150px;height:120px;opacity:.6}
   .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* page purpose card: what is tested, kind of test, device under test (top of Benchmark, Multi-device testing, Traffic modeler) */
+.purpose{flex:1 1 100%;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.25fr);gap:14px 28px;background:#FAF9FF;border-color:#D9D3F5;padding:18px 22px}
+.purpose .pcol{display:flex;flex-direction:column;gap:6px;min-width:0}
+.purpose .pk{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.purpose .pv{margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.purpose b.pv{font-size:15px;color:var(--teal-d)}
+.purpose .pdut .inp{font-weight:600;color:var(--teal-d)}
+.purpose .pfoot{grid-column:1/-1;margin:0;padding-top:12px;border-top:1px solid #E6E1F7;font-size:12.5px;line-height:1.5;color:#3E3E5C}
+@media (max-width:900px){.purpose{grid-template-columns:minmax(0,1fr)}}

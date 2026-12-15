@@ -34,6 +34,7 @@ const PRESETS = {
 let C = null;            // context from app.js: S, loadRun, renderAll, addEvent
 const FINAL = { id: null, rep: null, busy: false };   // report of the last finished traffic run (final figures)
 let senders = new Set(ALL.slice(0, 5));
+let lastDev;              // the shared DUT at the last render (undefined until the device list is loaded)
 
 export function initTraffic(ctx) {
   C = ctx;
@@ -43,7 +44,14 @@ export function initTraffic(ctx) {
   Object.entries(PRESETS).forEach(([k, p]) => ps.append(el("option", { value: k, "data-t": p.label, text: t(p.label) })));
   ps.addEventListener("change", (e) => { if (PRESETS[e.target.value]) applyPreset(PRESETS[e.target.value].v); });
   ["trSize", "trShape", "trMode"].forEach((id) => $(id).addEventListener("change", () => { argFields(); renderForm(); }));
-  $$("[data-view=traffic] section:first-child :is(input,select)").forEach((x) => x.addEventListener("input", () => { if (x.id !== "trPreset" && x.id !== "trName") $("trPreset").value = ""; renderForm(); }));
+  $$("#trForm :is(input,select)").forEach((x) => x.addEventListener("input", () => { if (x.id !== "trPreset" && x.id !== "trName") $("trPreset").value = ""; renderForm(); }));
+  // one shared DUT (Dule, 2026-12-15): the selector here is the Benchmark page's device; picking one fills the next hop
+  $("trDevice").addEventListener("change", (e) => {
+    C.pickDevice(e.target.value);
+    const p = C.S.duts[e.target.value];
+    if (p && p.peer_ip) $("trNextHop").value = p.peer_ip;
+    C.renderAll();
+  });
   $("trStart").addEventListener("click", startTraffic);
   $("trStop").addEventListener("click", stop);
   argFields();
@@ -90,7 +98,7 @@ function spec() {
     dports: $("trDports").value.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x >= 0),
     dscp: n("trDscp"), ttl: n("trTtl"), payload: $("trPayload").value, marker: $("trMarker").checked,
     threads: n("trThreads"), sink_threads: n("trSinkThreads"),
-    mode: $("trMode").value, bgp_mix: [n("trBgpA"), n("trBgpW"), n("trBgpK"), n("trBgpO"), n("trBgpN")], bgp_per_update: n("trBgpPu"),
+    dut: dutLabel(), mode: $("trMode").value, bgp_mix: [n("trBgpA"), n("trBgpW"), n("trBgpK"), n("trBgpO"), n("trBgpN")], bgp_per_update: n("trBgpPu"),
   };
 }
 
@@ -105,6 +113,9 @@ export function loadTrafficScenario(sc) {
   const set = (id, v) => { if (v !== undefined && v !== null) $(id).value = v; };
   senders = new Set(s.senders || []);
   set("trName", sc.name); set("trSink", s.sink || ""); set("trNextHop", s.next_hop || "");
+  // the shared DUT follows the scenario's next hop when it is a device of the inventory
+  const hit = s.next_hop && Object.entries(C.S.duts || {}).find(([, p]) => p.peer_ip === s.next_hop);
+  if (hit && C.S.device !== hit[0]) C.pickDevice(hit[0]);
   $("trUnit").value = s.rate_kpps ? "kpps" : "mbps"; set("trRate", s.rate_kpps || s.rate_mbps); set("trSplit", s.split);
   set("trDur", s.duration_s); set("trRamp", s.ramp_up_s);
   const sh = (s.shape || "constant").split(":"); $("trShape").value = sh[0]; $("trShapeArg").value = sh[1] || "";
@@ -136,6 +147,7 @@ export function renderForm() {
     box.append(el("label", { class: "mono", style: `display:flex;gap:6px;align-items:center;font-size:12px;${isSink ? "opacity:.5" : ""}` }, cb, n));
   });
   $("trNextHop").placeholder = sk.value ? t("traffic.next_hop.sink", { node: sk.value }) : "10.100.0.200";
+  renderDutBox();
   // split line: per-node rate and the L2 it gives (IMIX: 94.8 % of L1)
   const w = $("trSplit").value === "weighted";
   const list = names.filter((n) => senders.has(n) && n !== sk.value);
@@ -156,7 +168,39 @@ export function renderForm() {
   const run = C.S.run;
   $("trStart").disabled = busy();
   $("trStop").disabled = !(run && isTraffic(run) && ACTIVE.includes(run.state));
-  $$("[data-view=traffic] section:first-child :is(input,select)").forEach((x) => { if (!x.closest("#trSenders")) x.disabled = busy(); });
+  $$("#trForm :is(input,select)").forEach((x) => { if (!x.closest("#trSenders")) x.disabled = busy(); });
+}
+
+/** the device the traffic goes through: the shared DUT when the next hop is its address, else the next hop itself */
+function dutLabel() {
+  const hop = $("trNextHop").value.trim();
+  if (!hop) return null;
+  const p = C.S.duts[C.S.device];
+  return p && p.peer_ip === hop ? p.label : hop;
+}
+
+/** the purpose card's DUT selector (the same choice as on the Benchmark page) and the line under it */
+function renderDutBox() {
+  const sel = $("trDevice"), duts = C.S.duts || {};
+  // linked DUT: when the device changes (here or on the Benchmark page), a next hop that pointed at the old
+  // device (or the empty form on the first load) follows the new one
+  if (Object.keys(duts).length && lastDev !== C.S.device) {
+    const old = lastDev === undefined ? null : duts[lastDev], nw = duts[C.S.device], hop = $("trNextHop").value.trim();
+    if (nw && nw.peer_ip && (lastDev === undefined ? !hop : old && hop === old.peer_ip)) $("trNextHop").value = nw.peer_ip;
+    lastDev = C.S.device;
+  }
+  sel.innerHTML = "";
+  for (const [name, p] of Object.entries(duts)) sel.append(el("option", { value: name, text: `${p.label} · ${p.peer_ip}` }));
+  sel.append(el("option", { value: "custom", text: t("purpose.traffic.custom") }));
+  sel.value = duts[C.S.device] ? C.S.device : "custom";
+  sel.disabled = busy();
+  const hop = $("trNextHop").value.trim(), sink = $("trSink").value, p = duts[C.S.device];
+  const line = $("trDutLine");
+  line.className = "pv";
+  if (!hop) { line.textContent = t("purpose.traffic.nodut", { sink: sink || "—" }); line.classList.add("warn"); return; }
+  if (p && p.peer_ip !== hop) { line.textContent = t("purpose.traffic.mismatch", { hop, dut: p.label, ip: p.peer_ip }); line.classList.add("warn"); return; }
+  const dut = p ? p.label : t("purpose.traffic.other", { hop });
+  line.textContent = sink ? t("purpose.traffic.via", { dut, ip: hop, sink }) : t("purpose.traffic.via_nosink", { dut, ip: hop });
 }
 
 function busy() { const r = C && C.S.run; return !!(r && ACTIVE.includes(r.state)) || !!(C && C.schemeActive && C.schemeActive()); }

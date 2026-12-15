@@ -32,7 +32,7 @@
 <aside class="side">
 <div class="brand"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#4F3FA8"/><circle cx="17" cy="17" r="9" fill="#49D3E4"/><path d="M11 19 L14.5 14 L18 18 L20.5 15 L23 19" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <span class="brand-t"><b data-t="app.title">TrafficGenerator</b><span class="mono" id="hostLine"></span></span></div>
-<nav id="tabs" data-t-aria="nav.main"><a href="#benchmark" data-tab="benchmark"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15 L7 9 L11 12 L17 4" /><path d="M13 4 H17 V8"/></svg><span data-t="nav.benchmark">Benchmark</span></a><a href="#scheme" data-tab="scheme"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/><path d="M6 9 V14 H11"/></svg><span data-t="nav.test_scheme">Test scheme</span></a><a href="#traffic" data-tab="traffic"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7 H15 M12 4 L15 7 L12 10"/><path d="M17 13 H5 M8 10 L5 13 L8 16"/></svg><span data-t="nav.traffic">Traffic</span></a><hr class="navsep"><a href="#reports" data-tab="reports"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 13 V10 M10 13 V7 M13 13 V9"/></svg><span data-t="nav.reports">Reports</span></a><a href="#logs" data-tab="logs"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 H15 M5 9 H15 M5 13 H11"/><circle cx="15" cy="15" r="2"/></svg><span data-t="nav.dut_logs">DUT logs</span></a><a href="#history" data-tab="history"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6 V10 L13 12"/></svg><span data-t="nav.history">History</span></a><hr class="navsep"><a href="#settings" data-tab="settings"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5 V5 M10 15 V17.5 M2.5 10 H5 M15 10 H17.5 M4.7 4.7 L6.5 6.5 M13.5 13.5 L15.3 15.3 M4.7 15.3 L6.5 13.5 M13.5 6.5 L15.3 4.7"/></svg><span data-t="nav.settings">Nodes &amp; settings</span></a></nav>
+<nav id="tabs" data-t-aria="nav.main"><a href="#benchmark" data-tab="benchmark"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15 L7 9 L11 12 L17 4" /><path d="M13 4 H17 V8"/></svg><span data-t="nav.benchmark">Benchmark</span></a><a href="#scheme" data-tab="scheme"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/><path d="M6 9 V14 H11"/></svg><span data-t="nav.test_scheme">Multi-device testing</span></a><a href="#traffic" data-tab="traffic"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7 H15 M12 4 L15 7 L12 10"/><path d="M17 13 H5 M8 10 L5 13 L8 16"/></svg><span data-t="nav.traffic">Traffic modeler</span></a><hr class="navsep"><a href="#reports" data-tab="reports"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 13 V10 M10 13 V7 M13 13 V9"/></svg><span data-t="nav.reports">Reports</span></a><a href="#logs" data-tab="logs"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 H15 M5 9 H15 M5 13 H11"/><circle cx="15" cy="15" r="2"/></svg><span data-t="nav.dut_logs">DUT logs</span></a><a href="#history" data-tab="history"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6 V10 L13 12"/></svg><span data-t="nav.history">History</span></a><hr class="navsep"><a href="#settings" data-tab="settings"><svg class="ico" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5 V5 M10 15 V17.5 M2.5 10 H5 M15 10 H17.5 M4.7 4.7 L6.5 6.5 M13.5 13.5 L15.3 15.3 M4.7 15.3 L6.5 13.5 M13.5 6.5 L15.3 4.7"/></svg><span data-t="nav.settings">Nodes &amp; settings</span></a></nav>
 </aside>
 <div class="maincol">
 <header class="top">
@@ -58,6 +58,12 @@
 
 <!-- Benchmark -->
 <main class="wrap" data-view="benchmark">
+<section class="card purpose" data-t-aria="purpose.aria">
+<div class="pcol"><span class="pk" data-t="purpose.what"></span><p class="pv" data-t="purpose.bench.what"></p></div>
+<div class="pcol"><span class="pk" data-t="purpose.kind"></span><p class="pv" data-t="purpose.bench.kind"></p></div>
+<div class="pcol pdut"><span class="pk" data-t="purpose.dut"></span><b class="pv" id="pBenchDut"></b></div>
+<p class="pfoot" data-t="purpose.bench.foot"></p>
+</section>
 <section class="herorow" data-t-aria="live.title">
 <div class="kpis">
 <div class="kpi hero"><svg class="hero-deco" viewBox="0 0 200 160" aria-hidden="true"><g fill="none" stroke="#49D3E4" stroke-width="3" stroke-linecap="round"><circle cx="150" cy="40" r="16"/><circle cx="150" cy="40" r="34" stroke-dasharray="6 9"/><circle cx="150" cy="40" r="54" opacity=".7"/><circle cx="150" cy="40" r="76" stroke-dasharray="2 10" opacity=".55"/><path d="M84 40 H116 M150 106 V74 M184 74 L172 62 M116 6 L128 18" opacity=".8"/></g><g fill="#49D3E4"><circle cx="84" cy="40" r="5"/><circle cx="150" cy="106" r="5"/><circle cx="184" cy="74" r="5"/><circle cx="116" cy="6" r="5"/></g></svg><span class="lbl hint" tabindex="0"><span data-t="metric.sessions">Sessions</span><span class="tt" role="tooltip" data-t="metric.sessions.tip"></span></span><span class="kv" id="kSess">—</span><span class="small" id="kSessSub"></span><div class="hero-stats" id="heroStats"></div></div>
@@ -234,7 +240,12 @@
 
 <!-- placeholders for the later steps -->
 <main class="wrap col" data-view="scheme" hidden>
-<div style="display:flex;flex-direction:column;gap:6px;max-width:900px"><h1 style="margin:0;font-size:24px;font-weight:700" data-t="scheme.title">Test scheme</h1><p style="margin:0;color:#6E6E87;line-height:1.5" data-t="scheme.sub"></p></div>
+<section class="card purpose" data-t-aria="purpose.aria">
+<div class="pcol"><span class="pk" data-t="purpose.what"></span><p class="pv" data-t="purpose.scheme.what"></p></div>
+<div class="pcol"><span class="pk" data-t="purpose.kind"></span><p class="pv" data-t="purpose.scheme.kind"></p></div>
+<div class="pcol pdut"><span class="pk" data-t="purpose.duts"></span><span class="pv" id="pSchemeDuts"></span></div>
+<p class="pfoot" data-t="purpose.scheme.foot"></p>
+</section>
 
 <section class="card k1" aria-labelledby="k1h" style="background:#FAF9FF;border-color:#D9D3F5">
 <div class="row-sb"><h2 class="h2" id="k1h" style="font-size:17px" data-t="scheme.k1.title">How this test works</h2><button class="btn btn-sm" type="button" id="k1Toggle" aria-expanded="true" aria-controls="k1body"></button></div>
@@ -266,7 +277,7 @@
 
 <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
 <section class="card" aria-labelledby="k2h" style="flex:999 1 640px;min-width:0">
-<div class="row-sb" style="align-items:baseline"><h2 class="h2" id="k2h" data-t="scheme.devices">Devices</h2><span class="small" data-t="scheme.devices.note"></span></div>
+<div class="row-sb" style="align-items:baseline"><h2 class="h2" id="k2h" data-t="scheme.devices">Devices to compare</h2><span class="small" data-t="scheme.devices.note"></span></div>
 <div class="tbl-box"><table>
 <thead><tr><th class="th"><span class="sr" data-t="scheme.col.dev"></span></th><th class="th" data-t="scheme.col.dev"></th><th class="th" data-t="scheme.col.port"></th><th class="th" data-t="scheme.col.pw"></th><th class="th" data-t="scheme.col.conn"></th></tr></thead>
 <tbody id="schDevs"></tbody></table></div>
@@ -277,7 +288,7 @@
 </section>
 
 <section class="card" aria-labelledby="k3h" style="flex:1 1 340px;min-width:0">
-<h2 class="h2" id="k3h" data-t="scheme.steps">Steps</h2>
+<h2 class="h2" id="k3h" data-t="scheme.steps">Steps (the same for every device)</h2>
 <div id="schSteps" style="display:flex;flex-direction:column"></div>
 <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end">
 <div class="field"><label class="lbl" for="schPause" data-t="scheme.pause"></label><input id="schPause" class="inp mono" inputmode="numeric" value="30"></div>
@@ -311,13 +322,18 @@
 </section>
 </main>
 <main class="wrap" data-view="traffic" hidden>
-<section style="flex:999 1 540px;min-width:0;display:flex;flex-direction:column;gap:20px" data-t-aria="traffic.title">
+<section class="card purpose" data-t-aria="purpose.aria">
+<div class="pcol"><span class="pk" data-t="purpose.what"></span><p class="pv" data-t="purpose.traffic.what"></p></div>
+<div class="pcol"><span class="pk" data-t="purpose.kind"></span><p class="pv" data-t="purpose.traffic.kind"></p></div>
+<div class="pcol pdut"><span class="pk" data-t="purpose.dut"></span><label class="sr" for="trDevice" data-t="purpose.dut"></label><select id="trDevice" class="inp"></select><span class="pv" id="trDutLine" role="status"></span><span class="small" data-t="purpose.traffic.linked"></span></div>
+</section>
+<section id="trForm" style="flex:999 1 540px;min-width:0;display:flex;flex-direction:column;gap:20px" data-t-aria="traffic.title">
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
 <div class="field" style="flex:1 1 220px"><label class="lbl" for="trName" data-t="g.run_name">Run name</label><input id="trName" class="inp" value="traffic"></div>
 <div class="field" style="flex:1 1 260px"><label class="lbl" for="trPreset" data-t="traffic.preset">Preset</label><select id="trPreset" class="inp"></select></div>
 </div>
 <div class="card">
-<h2 class="h2" data-t="traffic.title">Data-plane traffic</h2>
+<h2 class="h2" data-t="traffic.title">Traffic model</h2>
 <p class="small" style="margin:0;line-height:1.5" data-t="traffic.sub"></p>
 <div class="grid4">
 <div class="field" style="grid-column:span 2"><span class="lbl" data-t="traffic.senders">Senders</span><div id="trSenders" style="display:flex;flex-wrap:wrap;gap:6px 14px;min-height:36px;align-items:center"></div></div>

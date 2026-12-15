@@ -40,7 +40,7 @@ export function runFacts(r) {
   else if (r.state === "done" && s.gate_ok === false) verdict = "fail";
   if (sc.run_type === "traffic") {   // P6c: traffic runs: senders -> sink, no routers
     const tr = sc.traffic || {};
-    return { scheme, dur, verdict, traffic: true, dutLabel: t("traffic.history.label", { n: (tr.senders || []).length, sink: tr.next_hop || tr.sink || "—" }),
+    return { scheme, dur, verdict, traffic: true, dutLabel: t("traffic.history.label", { n: (tr.senders || []).length, sink: tr.dut || tr.next_hop || tr.sink || "—" }),
       rate: s.rx_l2_mbps, loss: s.loss_pct };
   }
   return { scheme, dutLabel, dur, verdict, routers: ro.total, prefixes: ro.prefixes, conv: s.initial_convergence_s, p99: s.latency_p99_ms };
