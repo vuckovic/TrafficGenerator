@@ -180,28 +180,34 @@ def advise(doc: dict) -> dict:
     if len(ps) > 1:
         adv.append({"k": "worst", "v": {"p": w["label"], "mbps": w.get("throughput_mbps") or 0, "kpps": w.get("kpps")},
                     "i": [rank[-1]]})
-    if all(p.get("at_top") for p in ps):
+    # a profile the senders could not drive is only a lower bound for the DUT: the comparisons
+    # below use the profiles where the DUT, not the generator, set the limit
+    dut = [p for p in ps if not p.get("gen_limited")]
+    if w.get("gen_limited") and len(ps) > 1:
+        adv.append({"k": "gen_worst", "v": {"p": w["label"]}, "i": [rank[-1]]})
+    wd = min(dut, key=lambda p: p.get("throughput_mbps") or 0, default=None)
+    if all(p.get("at_top") for p in dut) and dut:
         adv.append({"k": "all_top", "v": {"mbps": top}})
-    elif len(ps) > 1 and (w.get("throughput_mbps") or 0) < 0.9 * b["throughput_mbps"]:
-        adv.append({"k": "spread", "v": {"pct": round(100 * (w.get("throughput_mbps") or 0) / b["throughput_mbps"])}})
+    elif len(dut) > 1 and wd and (wd.get("throughput_mbps") or 0) < 0.9 * b["throughput_mbps"]:
+        adv.append({"k": "spread", "v": {"pct": round(100 * (wd.get("throughput_mbps") or 0) / b["throughput_mbps"])}})
 
     def means(param: str) -> dict:
         by: dict = {}
-        for p in ps:
+        for p in dut:
             if param in p["values"]:
                 by.setdefault(p["values"][param], []).append(p.get("throughput_mbps") or 0)
         return {k: statistics.fmean(v) for k, v in by.items()}
 
     params = [d["param"] for d in doc["dims"]]
     if "size" in params:
-        lim = [p.get("kpps") for p in ps if not p.get("at_top") and p.get("kpps")]
+        lim = [p.get("kpps") for p in dut if not p.get("at_top") and p.get("kpps")]
         if len(lim) >= 2:
             med = statistics.median(lim)
             if all(abs(x - med) <= 0.15 * med for x in lim):
                 adv.append({"k": "pps_limit", "v": {"kpps": round(med, 1)}})
         m = means("size")
         small = [k for k in m if k.isdigit() and int(k) <= 128]
-        if small and max(m.values()) > 0 and min(m[k] for k in small) < 0.9 * max(m.values()):
+        if small and len(m) > 1 and max(m.values()) > 0 and min(m[k] for k in small) < 0.9 * max(m.values()):
             adv.append({"k": "small_frames", "v": {}})
     if "flows" in params:
         m = means("flows")

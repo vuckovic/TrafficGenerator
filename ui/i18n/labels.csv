@@ -1251,3 +1251,4 @@ dutinv.removed,text,Removed {name}.,Уклоњен уређај {name}.
 dutinv.delete.confirm,text,Remove {name} from the list? Past runs and reports are kept.,Уклонити {name} са списка? Ранији тестови и извештаји се чувају.
 dutinv.bad_scale,text,"Scale steps are written as routers x prefixes, e.g. 12x1000.","Кораци скалирања се пишу као рутери x префикси, нпр. 12x1000."
 dutinv.bad_pair,text,"Give both routers and prefixes, or neither.","Унесите и број рутера и број префикса, или ниједно."
+advisor.advice.gen_worst,text,"The worst result ({p}) was set by the senders, not the DUT: it carried everything we could send. The DUT's own limit there is higher and was not measured.","Најлошији резултат ({p}) је ограничио генератор, а не DUT: DUT је пренео све што смо могли да пошаљемо. Сопствено ограничење DUT‑а је ту веће и није измерено."
