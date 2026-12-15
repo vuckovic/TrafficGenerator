@@ -177,7 +177,9 @@ def advise(doc: dict) -> dict:
         adv.append({"k": "none", "v": {"floor": doc["search"]["min_mbps"]}})
         return out
     adv.append({"k": "best", "v": {"p": b["label"], "mbps": b["throughput_mbps"], "kpps": b.get("kpps")}, "i": [rank[0]]})
-    if len(ps) > 1:
+    if len({p.get("throughput_mbps") for p in ps}) == 1:
+        out["worst"] = None          # all equal: no worst profile (the best is the lowest p99 latency)
+    if out["worst"] is not None and len(ps) > 1:
         adv.append({"k": "worst", "v": {"p": w["label"], "mbps": w.get("throughput_mbps") or 0, "kpps": w.get("kpps")},
                     "i": [rank[-1]]})
     # a profile the senders could not drive is only a lower bound for the DUT: the comparisons

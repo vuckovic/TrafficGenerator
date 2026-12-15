@@ -186,3 +186,14 @@ def test_generator_limited_worst_profile_is_not_blamed_on_the_dut():
     keys = [a["k"] for a in advise(d)["advice"]]
     assert "gen_worst" in keys and "all_top" in keys
     assert "spread" not in keys and "small_frames" not in keys
+
+
+def test_all_at_top_has_no_worst_profile():
+    from tgen_controller.advisor import advise
+    mk = lambda f, p99: {"state": "done", "values": {"flows": f}, "label": f"flows {f}", "throughput_mbps": 992.0,
+                         "at_top": True, "gen_limited": False, "kpps": 324.7, "p99_us": p99}
+    d = {"search": dict(SEARCH), "dims": [{"param": "flows", "values": ["1", "16"]}],
+         "profiles": [mk("1", 184), mk("16", 216)]}
+    r = advise(d)
+    assert r["best"] == 0 and r["worst"] is None
+    assert [a["k"] for a in r["advice"]] == ["best", "all_top", "fair"]
