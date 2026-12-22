@@ -126,7 +126,7 @@ Pick a **preset**, then adjust the phases if needed:
 
 - **Send data-plane traffic through the DUT** (Router role): traffic from every router's node to the prefixes it announces, through the DUT.
   - Settings: rate (Mbit/s L1), frame size (IMIX, 64, 512 or 1518 B), destinations per router, and the baseline time before the next phase.
-  - Rate guide: the ASR-920 is fine at 100–200 Mbit/s; use 10 Mbit/s for the MikroTik (it forwards in software) and for the 1841 (100 Mb/s port). The Cisco 4300 forwards only up to its throughput licence (ISR 4321 50, 4331 100, 4351 200 Mbit/s without a performance licence), so stay below what `show platform hardware throughput level` reports.
+  - Rate guide: the ASR-920 is fine at 100–200 Mbit/s; use 10 Mbit/s for the MikroTik (it forwards in software) and for the 1841 (100 Mb/s port). The Cisco 4300 (an ISR 4331) runs with the Boost licence, so no licence limit applies; its real forwarding rate is not measured yet, so start at 100 Mbit/s. Without Boost a 4331 forwards at most 100 Mbit/s: `show platform hardware throughput level` must say *unthrottled*.
   - For the run, the DUT gets a discard route for 10.0.0.0/8 (Null0 on Cisco, a blackhole on MikroTik) and ICMP redirects off. Both are removed afterwards. They keep traffic to withdrawn prefixes from leaking out through the DUT's default route.
   - **Turn the switch on after choosing the device and preset, and check it is still on before Start.** A Re-run of a run that had no traffic leaves it off.
 - **Full-load traffic beside the run:** crafted traffic from every other node into a sink node while the BGP run is active (AC6). It does not go through the DUT.
@@ -153,7 +153,7 @@ The **Traffic modeler** tab sends crafted packets through the DUT, without BGP s
 
 - **Device under test** (box at the top): the same choice as on the Benchmark page, so changing it on either page changes both. Choosing a device fills **Next-hop IP** with its address. The line under it says where the traffic goes; it warns when the next hop is not the chosen device, and when the next hop is empty (traffic goes straight to the sink, which tests only the generator). The device's name is kept with the run and shown in History and the report.
 
-- Presets: smoke (190 Mbit/s, 60 s), **AC2 IMIX** (992 Mbit/s L1, 11 min), AC2 1518 B, 64 B at 300 kpps, BGP stateless smoke, **AC2 BGP stateless**.
+- Presets: smoke (190 Mbit/s, 60 s), **AC2 IMIX** (992 Mbit/s L1, 11 min), AC2 1518 B, 64 B at 300 kpps, BGP stateless smoke, **AC2 BGP stateless**. All of them send more than the 1841 (100 Mb/s port) can forward: lower the rate after choosing the preset.
 - **Senders and sink:** CMNODE06 is the usual sink, and CMNODE01 is never offered as one.
 - **Traffic type:** TCP/IP (frame size, protocol mix, flows, DSCP, TTL, ports, burst shape) or **BGP stateless** (UPDATE/WITHDRAW/KEEPALIVE mix, prefixes per UPDATE).
 - The report shows sent and received rates, loss, the best 10-minute window, latency at the sink and CPU per node, with the AC2/AC3 verdict. AC2 is 940 Mbit/s L2 over 10 minutes with less than 0.1 % loss.
@@ -164,7 +164,7 @@ The **Advisor** card under the Traffic form finds which traffic profile the DUT 
 
 1. Set up the Traffic form as for a normal run through the DUT: senders, sink, next hop. A sink is required, because loss is counted there.
 2. Under **Vary**, pick one setting (packet size, flows per node, protocol mix, address selection, DSCP or traffic shape) and the values to try, comma separated. Optionally pick a second setting; every combination becomes a profile (at most 24).
-3. Set the **top rate** (or press **From form**), the lowest rate, the resolution, the loss allowed (RFC 2544: 0) and the trial duration. The line under the fields shows how many trial runs that means and roughly how long it takes.
+3. Set the **top rate** (or press **From form**; about 100 Mbit/s for the 1841), the lowest rate, the resolution, the loss allowed (RFC 2544: 0) and the trial duration. The line under the fields shows how many trial runs that means and roughly how long it takes.
 4. Press **Start sweep**. For each profile the controller runs a trial at the top rate; if frames are lost it halves the interval until it is narrower than the resolution. Every trial is an ordinary traffic run in History. Other runs and multi-device tests wait until the sweep ends, and **Stop sweep** (or Stop in the header) ends it.
 5. The table shows each profile's throughput (the highest rate without loss), latency at that rate and the number of trials, with the best row green and the worst amber. When every profile reaches the same throughput (for example all at line rate), no row is marked worst and the best is the one with the lowest p99 latency. A profile flagged *senders fell short* is only a lower bound for the DUT and is left out of the comparisons. **Advice** explains the result: a packet-rate limit, too few or too many flows, bursts, DSCP queues, and when the senders or the sink rather than the DUT set the limit.
 6. **Apply** (or **Apply the best profile to the form**) loads a profile with its throughput as the rate into the Traffic form.
