@@ -429,7 +429,8 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         return {"devices": raw, "file": str(inventory.path())}
 
     def _no_node_ip(d: DutProfile) -> None:
-        taken = {n.traffic_ip: n.name for n in cfg.nodes} | {ip: "reserved" for ip in cfg.reserved_ips}
+        # TRAFFIC_RESERVED is not checked: it lists the DUTs, to keep emulated routers off their addresses
+        taken = {n.traffic_ip: n.name for n in cfg.nodes}
         if d.peer_ip in taken:
             raise HTTPException(422, f"{d.peer_ip} is used by {taken[d.peer_ip]}")
 

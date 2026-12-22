@@ -61,14 +61,17 @@ def load(path: str | os.PathLike | None = None) -> Settings:
     ssh_dir.mkdir(mode=0o700, exist_ok=True)
     os.environ.setdefault("TGEN_SSH_KNOWN_HOSTS", str(ssh_dir / "known_hosts"))
     # DUT table (Nodes & settings page): <data_dir>/duts.json, copied from deploy/duts.toml
-    # (or duts.example.toml) the first time; from then on the page is the configuration
+    # (or duts.example.toml) the first time; from then on the page is the configuration, except that a
+    # device duts.example.toml gains later is added once
     from tgen import inventory
     store = Path(raw.get("duts_file") or data_dir / "duts.json")
     try:
         if inventory.seed(store):
             log.info("DUT table %s created from %s", store, inventory.source_path())
+        elif added := inventory.add_shipped(store):
+            log.info("DUT table %s: added %s from %s", store, ", ".join(added), inventory.SHIPPED.name)
     except (inventory.InventoryError, OSError) as e:
-        log.error("DUT table %s not created: %s", store, e)
+        log.error("DUT table %s not created or updated: %s", store, e)
     os.environ["TGEN_DUTS_STORE"] = str(store)
 
     # session signing key: generated once, kept next to the database

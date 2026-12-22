@@ -3,13 +3,14 @@
 # The controller copies this file (or deploy/duts.toml, if it exists) once into
 # /var/lib/tgen/duts.json; from then on the devices are edited in the web UI
 # (Nodes & settings > Devices under test) and this file is only the starting point.
+# A device added here later is added to that table once, at the controller's next start.
 # The CLI tools read /var/lib/tgen/duts.json when they can (sudo), else duts.toml,
 # else this file. One [section] per device = one profile:
 #
 #   tools/tgen_dut.py   --dut-profile asr920 test
 #   tools/tgen_p2.py    --dut-profile c1841 --routers 6 --prefixes 200
 #   tools/tgen_series.py -- --dut-profile mikrotik
-#   tools/tgen_suite.py --duts mikrotik,asr920,c1841
+#   tools/tgen_suite.py --duts mikrotik,asr920,c1841,c4300
 #
 # A profile only fills in defaults: any option given on the command line wins.
 # Every peer_ip below is kept out of the emulated routers' address pool.
@@ -89,3 +90,18 @@ device_mrai_s = 30              # IOS default for eBGP
 smoke = { routers = 6, prefixes = 200 }
 series = { routers = 6, prefixes = 500, rates = [4, 8, 16, 32, 64, 128, 256, 512], mrai = ["default", 0] }   # P7b: 2026-12-14 knee 32/s with MRAI 30 s, none up to 64/s with MRAI 0
 scale = { steps = [[6, 500], [12, 500], [12, 800], [20, 1000], [30, 1000]] }
+
+[c4300]
+label = "Cisco 4300 (IOS-XE)"
+adapter = "cisco"
+peer_ip = "10.100.0.220"        # secondary address on Gi0/0/0; base configuration: deploy/cisco-4300.cfg
+ssh_host = "192.168.100.220"
+user = "vuckovic"
+role = "router"                 # route_server needs the BGP Route Server feature: try it with --role
+link_mbps = 1000                # port speed; forwarding is capped by the throughput licence (docs/05)
+max_routes = 100000             # same sizes as the ASR-920, so the two can be compared; not measured yet
+min_free_mem_pct = 10
+device_mrai_s = 30              # IOS default for eBGP
+smoke = { routers = 12, prefixes = 1000 }
+series = { routers = 12, prefixes = 1000, rates = [20, 50, 100, 200, 400], mrai = ["default", 0] }
+scale = { steps = [[12, 1000], [30, 1000], [60, 1000], [60, 1600]] }

@@ -3,7 +3,7 @@
 """Test suite: the same test scheme on several devices, one after another, with
 one comparison table at the end.
 
-  tools/tgen_suite.py --duts mikrotik,asr920,c1841
+  tools/tgen_suite.py --duts mikrotik,asr920,c1841,c4300
   tools/tgen_suite.py --duts c1841 --steps test,smoke
   tools/tgen_suite.py --duts all --steps test
 

@@ -438,7 +438,7 @@ function renderTopo() {
   const devBottom = y;
   // nodes
   const n = Math.max(1, tp.nodes.length), nw = Math.min(184, (W - 48 - (n - 1) * 32) / n), gap = n > 1 ? (W - 48 - n * nw) / (n - 1) : 0;
-  const ny = Math.max(488, devBottom + 24), busy = ny - 36;
+  const ny = Math.max(488, devBottom + 44), busy = ny - 36;
   const scY = Math.min(340, busy - 112), scH = card(ls.x, scY, ls.w, ICON.switch(BLUE), 52, 44, [{ t: t("scheme.topo.board", { name: tp.board_switch || "" }), b: 1 }, { t: t("scheme.topo.board2"), s: 12, c: MUTED }], { h: 76 });
   let nh = 0;
   const cxs = tp.nodes.map((nd, i) => {

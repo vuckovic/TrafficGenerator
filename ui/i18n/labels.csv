@@ -457,8 +457,8 @@ unit.kpps,unit,kpps,kpps
 unit.gb,unit,GB,GB
 nav.test_scheme,tab,Multi-device testing,Тестирање више уређаја
 dut.device,label,Device,Уређај
-dut.device.tip,tooltip,The devices come from the inventory file deploy/duts.toml on CMNODE01. Choosing one fills in the fields below.,Уређаји се читају из датотеке deploy/duts.toml на CMNODE01. Избор уређаја попуњава поља испод.
-dut.device.note,text,"Devices come from deploy/duts.toml on CMNODE01. To add or change a device, edit that file; the list is re‑read when the page is reloaded. Values filled in from the device can be changed below for this run only — they are not written back.","Уређаји се читају из датотеке deploy/duts.toml на CMNODE01. Да бисте додали или изменили уређај, измените ту датотеку; списак се поново учитава при освежавању странице. Вредности попуњене из уређаја могу се испод изменити само за овај тест — не уписују се назад."
+dut.device.tip,tooltip,The devices come from the Devices under test table on Nodes & settings. Choosing one fills in the fields below.,Уређаји се читају из табеле Уређаји који се тестирају на страници Чворови и подешавања. Избор уређаја попуњава поља испод.
+dut.device.note,text,"Devices come from the Devices under test table on Nodes & settings; add or change a device there. Values filled in from the device can be changed below for this run only — they are not written back.","Уређаји се читају из табеле Уређаји који се тестирају на страници Чворови и подешавања; уређај се додаје или мења тамо. Вредности попуњене из уређаја могу се испод изменити само за овај тест — не уписују се назад."
 dut.device.custom,option,Custom (enter by hand),Прилагођено (унос ручно)
 dut.device.bird,option,BIRD stand‑in on {node},BIRD замена на чвору {node}
 dut.password_on_controller,label,Password on the controller,Лозинка на контролеру
@@ -485,7 +485,7 @@ scheme.k1.show,button,Show instructions,Прикажи упутство
 scheme.k1.what.lead,text,What this test measures.,Шта тест мери.
 scheme.k1.what,text,"How fast each device can take in BGP routes and pass them on, where it stops keeping up (the knee), and how many routes it can hold. Every device gets exactly the same load, so the results can be compared side by side.","Колико брзо сваки уређај прима BGP руте и прослеђује их даље, где престаје да стиже (тачка засићења), и колико рута може да држи. Сваки уређај добија потпуно исто оптерећење, па се резултати могу поредити један поред другог."
 scheme.k1.before.lead,text,Before you start.,Пре почетка.
-scheme.k1.before,text,The devices are listed in deploy/duts.toml on CMNODE01 — add or change a device there. Each device needs SSH access and an existing router bgp with the AS from the file; enter its password below (it is used for this test only and not stored). The controller adds its own BGP neighbours (tagged tgen) before each run and removes them afterwards; nothing else on the device is changed. Do not run other tests at the same time.,Уређаји су наведени у датотеци deploy/duts.toml на CMNODE01 — уређај се додаје или мења тамо. Сваки уређај мора бити доступан преко SSH‑а и имати постојећи router bgp са AS бројем из датотеке; лозинку унесите испод (користи се само за овај тест и не чува се). Контролер пре сваког теста додаје своје BGP суседе (означене са tgen) и после теста их уклања; ништа друго на уређају се не мења. Не покрећите друге тестове у исто време.
+scheme.k1.before,text,The devices come from the Devices under test table on Nodes & settings — add or change a device there. Each device needs SSH access and an existing router bgp with the AS from the table; enter its password below (it is used for this test only and not stored). The controller adds its own BGP neighbours (tagged tgen) before each run and removes them afterwards; nothing else on the device is changed. Do not run other tests at the same time.,Уређаји се читају из табеле Уређаји који се тестирају на страници Чворови и подешавања — уређај се додаје или мења тамо. Сваки уређај мора бити доступан преко SSH‑а и имати постојећи router bgp са AS бројем из табеле; лозинку унесите испод (користи се само за овај тест и не чува се). Контролер пре сваког теста додаје своје BGP суседе (означене са tgen) и после теста их уклања; ништа друго на уређају се не мења. Не покрећите друге тестове у исто време.
 scheme.k1.read.lead,text,Reading the results.,Читање резултата.
 scheme.k1.read,text,"Sustainable rate is the highest rate before the knee; deliveries/s counts every route copy the device sends to every peer, so it can be compared across sizes. A device whose port is nearly full (link use) is limited by its link, not its CPU — check before comparing. Every run of the scheme also appears in History with its own report.","Одржива брзина је највећа брзина пре тачке засићења; испорука/s броји сваку копију руте коју уређај пошаље сваком суседу, па се може поредити између различитих величина теста. Уређај чији је порт скоро пун (искоришћеност линка) ограничен је линком, а не процесором — проверите то пре поређења. Сваки тест из шеме појављује се и у Историји са сопственим извештајем."
 scheme.k1.time.lead,text,How long it takes.,Колико траје.
@@ -500,7 +500,7 @@ scheme.k1.step3,text,"the same routers announce at increasing rates (prefixes pe
 scheme.k1.step4.name,text,Scale,Скалирање
 scheme.k1.step4,text,"more routers and prefixes at full speed, step by step, up to the device’s route limit, watching its free memory. The step stops early if memory drops below the device’s memory guard.","више рутера и префикса пуном брзином, корак по корак, до ограничења броја рута уређаја, уз праћење слободне меморије. Корак се прекида раније ако слободна меморија падне испод заштите меморије уређаја."
 scheme.devices,heading,Devices to compare,Уређаји за поређење
-scheme.devices.note,text,From deploy/duts.toml. Passwords are used for this test only and not stored.,Из датотеке deploy/duts.toml. Лозинке се користе само за овај тест и не чувају се.
+scheme.devices.note,text,From the table on Nodes & settings. Passwords are used for this test only and not stored.,Из табеле на страници Чворови и подешавања. Лозинке се користе само за овај тест и не чувају се.
 scheme.col.dev,column,Device,Уређај
 scheme.col.port,column,Port,Порт
 scheme.col.pw,column,Password,Лозинка
@@ -519,7 +519,7 @@ scheme.step3,label,Rate series,Серија брзина
 scheme.step3.hint,text,increasing rates up to the knee,све веће брзине до тачке засићења
 scheme.step4,label,Scale,Скалирање
 scheme.step4.hint,text,more routers and prefixes up to the route limit,више рутера и префикса до ограничења броја рута
-scheme.sizes,heading,Sizes and MRAI variants from the file (read‑only),Величине и MRAI варијанте из датотеке (само за читање)
+scheme.sizes,heading,Sizes and MRAI variants from the device table (read‑only),Величине и MRAI варијанте из табеле уређаја (само за читање)
 scheme.pause,label,Pause between runs (s),Пауза између тестова (s)
 scheme.stop_on_failure,label,Stop on failure,Заустави при грешци
 scheme.stop_on_failure.tip,tooltip,A failed connection test or smoke skips the rest of that device; the test continues with the next device.,Неуспела провера везе или брзи тест прескаче остатак тог уређаја; тест се наставља са следећим уређајем.
@@ -640,7 +640,7 @@ ui.port.up,state,up,активан
 ui.port.down,state,down,неактиван
 ui.node,column,Node,Чвор
 scheme.topo.title,heading,Test network topology,Топологија тестне мреже
-scheme.topo.tip,tooltip,"The lab as configured: the six cluster nodes (emulated routers, agents, controller), the devices under test and the gateway. Generated from cluster.env, controller.toml and deploy/duts.toml; the device being tested now is highlighted.","Лабораторија онако како је подешена: шест чворова кластера (емулирани рутери, агенти, контролер), уређаји који се тестирају и мрежни излаз. Генерише се из cluster.env, controller.toml и deploy/duts.toml; уређај који се тренутно тестира је истакнут."
+scheme.topo.tip,tooltip,"The lab as configured: the six cluster nodes (emulated routers, agents, controller), the devices under test and the gateway. Generated from cluster.env, controller.toml and the Devices under test table; the device being tested now is highlighted.","Лабораторија онако како је подешена: шест чворова кластера (емулирани рутери, агенти, контролер), уређаји који се тестирају и мрежни излаз. Генерише се из cluster.env, controller.toml и табеле уређаја; уређај који се тренутно тестира је истакнут."
 scheme.topo.gw,label,Faculty router,Рутер факултета
 scheme.topo.gw_ip,label,gateway {ip},мрежни излаз {ip}
 scheme.topo.public,label,Internet: {url} → {node},Интернет: {url} → {node}
@@ -668,7 +668,7 @@ scheme.state.stopped,state,Stopped,Заустављено
 scheme.test,button,Test,Провери
 scheme.testing,state,testing…,провера…
 scheme.pw_env,label,set on the controller,подешена на контролеру
-scheme.no_devices,text,No devices in deploy/duts.toml.,Нема уређаја у deploy/duts.toml.
+scheme.no_devices,text,No devices in the table on Nodes & settings.,Нема уређаја у табели на страници Чворови и подешавања.
 scheme.pick_one,text,Choose at least one device and one step.,Изаберите бар један уређај и један корак.
 scheme.need_pw,text,Enter the password of {dev} (or set TGEN_DUT_PASSWORD_{env} on the controller).,Унесите лозинку за {dev} (или подесите TGEN_DUT_PASSWORD_{env} на контролеру).
 scheme.per_device,text,per device: {list},по уређају: {list}

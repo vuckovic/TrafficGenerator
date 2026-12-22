@@ -4,7 +4,7 @@
 
   cd ~/TrafficGenerator
   python3 deploy/dut-snmp-setup.py --dry-run            # show what would be sent
-  python3 deploy/dut-snmp-setup.py                      # asr920, c1841, mikrotik (all Cisco/MikroTik profiles)
+  python3 deploy/dut-snmp-setup.py                      # asr920, c1841, c4300, mikrotik (all Cisco/MikroTik profiles)
   python3 deploy/dut-snmp-setup.py c1841 --save         # one device, also write memory
 
 Per device (profiles from deploy/duts.toml):
