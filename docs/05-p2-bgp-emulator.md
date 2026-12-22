@@ -145,7 +145,7 @@ Four real devices sit on the test network next to the BIRD stand‑in. Each has 
 | `mikrotik` | MikroTik CRS106‑1C‑5S, RouterOS 7.11.2 | 10.100.0.111 / 192.168.100.111 | 1 Gb/s | router | 20 000 | off | knees measured: ~690–1 060 deliveries/s |
 | `asr920` | Cisco ASR‑920‑24SZ‑M, IOS‑XE | 10.100.0.200 (secondary on Gi0/0/23) / 192.168.100.200 | 1 Gb/s | router | 100 000 | 10 % | route‑server role may work: try `--role route_server` |
 | `c1841` | Cisco 1841, IOS 15.1 | 10.100.0.100 / 192.168.100.100 | **100 Mb/s** | router | 10 000 | 15 % | old SSH (SHA‑1), no Route Server feature |
-| `c4300` | Cisco ISR 4331/K9, IOS‑XE 17.6.4 | 10.100.0.220 (secondary on Gi0/0/0) / 192.168.100.220 | 1 Gb/s | router | 100 000 | 10 % | Boost on (no licence limit); added 2026‑12‑22, not measured yet; base configuration `deploy/cisco-4300.cfg` |
+| `c4300` | Cisco ISR 4331/K9, IOS‑XE 17.6.4 | 10.100.0.220 (secondary on Gi0/0/0) / 192.168.100.220 | 1 Gb/s | router | 100 000 | 10 % | Boost on (no licence limit); first run 2026‑12‑22 clean, knee and scale not measured yet; base configuration `deploy/cisco-4300.cfg` |
 
 ```bash
 tools/tgen_dut.py   --dut-profile c1841 test                          # login, version, memory, port speed/duplex/errors
@@ -174,6 +174,7 @@ The devices are tested **one after another, never at the same time**: they share
 
 **The Cisco 4300 in particular:**
 - **Ours:** ISR4331/K9, IOS‑XE 17.6.4, Boost enabled on 2026‑12‑22: the throughput level was 100 000 kb/s (the 4331's default) and now reads `unthrottled`. The real forwarding rate is not measured yet; an Advisor sweep on the Traffic modeler page gives it.
+- **First run on the real router, 2026‑12‑22** (`r-20261222-105108`, Quick check, 12 × 1 000, router role, the device's own MRAI): 12/12 sessions, 0 resets, convergence 31.3 s, 0 missing and 0 extra routes, no port errors. The 31 s is the 30 s eBGP advertisement interval, as on the other Ciscos, not the router's speed. 12 000 routes came back to their sender and were dropped, also normal for IOS. The router logs in CET, so its log sits 3 600 s ahead of ours; the offset was found automatically from 12 session pairs and all 12 routers' up/down counts agree.
 - **Throughput licence.** The ISR 4300 shapes everything it sends out of its physical ports to the licensed level: 50 / 100 / 200 Mbit/s on the 4321 / 4331 / 4351 by default, 100 / 300 / 400 with a performance licence; the boost licence removes the shaper ([Cisco](https://www.cisco.com/c/en/us/support/docs/routers/4000-series-integrated-services-routers/217135-performance-license-on-cisco-isr4000.html)). Data‑plane results above that level show the licence, not the router. `show platform hardware throughput level` prints it.
 - **Sizes** are those of the ASR‑920, so the two can be compared; adjust them after the first scheme run.
 
