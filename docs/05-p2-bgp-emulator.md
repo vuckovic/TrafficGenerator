@@ -138,19 +138,20 @@ tools/tgen_series.py --rates 2,4,6,8,10,12 -- --dut mikrotik --routers 12 --pref
 
 ## Test devices and the test scheme (`deploy/duts.toml`, `tools/tgen_suite.py`)
 
-Three real devices sit on the test network next to the BIRD stand‑in. Each has a **profile** in the DUT inventory, `deploy/duts.toml` (the tools fall back to `deploy/duts.example.toml`, which already describes the three devices). A profile fills in the command‑line defaults; any option given explicitly wins. Every `peer_ip` in the inventory is kept out of the emulated routers' address pool.
+Four real devices sit on the test network next to the BIRD stand‑in. Each has a **profile** in the DUT inventory, `deploy/duts.toml` (the tools fall back to `deploy/duts.example.toml`, which already describes the four devices). A profile fills in the command‑line defaults; any option given explicitly wins. Every `peer_ip` in the inventory is kept out of the emulated routers' address pool.
 
 | Profile | Device | Peering / SSH | Port | Role | Route limit | Memory guard | Notes |
 |---|---|---|---|---|---|---|---|
 | `mikrotik` | MikroTik CRS106‑1C‑5S, RouterOS 7.11.2 | 10.100.0.111 / 192.168.100.111 | 1 Gb/s | router | 20 000 | off | knees measured: ~690–1 060 deliveries/s |
 | `asr920` | Cisco ASR‑920‑24SZ‑M, IOS‑XE | 10.100.0.200 (secondary on Gi0/0/23) / 192.168.100.200 | 1 Gb/s | router | 100 000 | 10 % | route‑server role may work: try `--role route_server` |
 | `c1841` | Cisco 1841, IOS 15.1 | 10.100.0.100 / 192.168.100.100 | **100 Mb/s** | router | 10 000 | 15 % | old SSH (SHA‑1), no Route Server feature |
+| `c4300` | Cisco 4300 (ISR 4300), IOS‑XE | 10.100.0.220 (secondary on Gi0/0/0) / 192.168.100.220 | 1 Gb/s | router | 100 000 | 10 % | added 2026‑12‑22, not measured yet; base configuration `deploy/cisco-4300.cfg` |
 
 ```bash
 tools/tgen_dut.py   --dut-profile c1841 test                          # login, version, memory, port speed/duplex/errors
 tools/tgen_p2.py    --dut-profile asr920 --routers 12 --prefixes 1000  # one run
 tools/tgen_series.py -- --dut-profile c1841                            # rate series with the profile's rates and size
-tools/tgen_suite.py --duts mikrotik,asr920,c1841                       # the whole scheme on all three, one after another
+tools/tgen_suite.py --duts mikrotik,asr920,c1841,c4300                 # the whole scheme on all four, one after another
 ```
 
 **Passwords:** `TGEN_DUT_PASSWORD_<PROFILE>` (e.g. `TGEN_DUT_PASSWORD_ASR920`), else `TGEN_DUT_PASSWORD`, else a prompt (the suite asks once per device, at the start). SSH keys work too. Nothing is stored.
@@ -170,6 +171,10 @@ The devices are tested **one after another, never at the same time**: they share
 - **Port check.** Before and after the run the tool reads the DUT port that carries `peer_ip` (Cisco: found in the running config, or `interface` in the profile): speed, duplex and error counters. A measured speed different from the profile wins and is logged. Half duplex is flagged. Errors and drops that grew during the run are in the summary (`DUT port` line) and in `report.json` → `dut_port`.
 - **Link use.** The agent now counts the BGP bytes it receives (agent 0.3.1). The summary shows the DUT's output in Mb/s and as a share of its port (TCP/IP/Ethernet overhead estimated at 6 %). If the port is close to full, the DUT's output is limited by the link, not by its CPU. Before the run the tool also estimates how long the port needs for the whole fan‑out, and notes it if that is more than 10 % of the convergence timeout.
 - **Memory guard** (`min_free_mem_pct`, or `--dut-min-free-mem-pct`). At every `--dut-poll` the tool reads the DUT's free memory; below the limit it **stops the run**: every agent receives SIGTERM, sends Cease, closes, and still writes its result (marked `aborted`). The gate then fails with the reason. The run also refuses to start if the DUT is already below the limit.
+
+**The Cisco 4300 in particular:**
+- **Throughput licence.** The ISR 4300 shapes everything it sends out of its physical ports to the licensed level: 50 / 100 / 200 Mbit/s on the 4321 / 4331 / 4351 by default, 100 / 300 / 400 with a performance licence; the boost licence removes the shaper ([Cisco](https://www.cisco.com/c/en/us/support/docs/routers/4000-series-integrated-services-routers/217135-performance-license-on-cisco-isr4000.html)). Data‑plane results above that level show the licence, not the router. `show platform hardware throughput level` prints it.
+- **Sizes** are those of the ASR‑920, so the two can be compared; adjust them after the first scheme run.
 
 **The Cisco 1841 in particular:**
 - **100 Mb/s port.** BGP alone will not fill it in our sizes: 12 × 800 routes fanned out to 11 routers is about 1 MB of BGP. The port matters (1) for the link‑use figure, (2) for duplex problems, which the port check shows (late collisions, CRC), and (3) later for data‑plane traffic, which must be capped at `link_mbps`.

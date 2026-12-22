@@ -37,7 +37,18 @@ cd deploy/ansible && ansible-playbook services.yml -e ansible_user=$USER -K
 
 Then reload the page in the browser with **Ctrl+Shift+R**, so that no old scripts stay cached.
 
-**Devices under test** are managed in the *Devices under test* table on the **Nodes & settings** page: *Add device*, *Edit* and *Remove*. Changes apply to the next run; no playbook or restart is needed. The table is kept in `/var/lib/tgen/duts.json` (part of every backup). The first time the controller starts without it, it copies `deploy/duts.toml` (or `deploy/duts.example.toml`) into it; after that the files in `deploy/` are no longer read by the controller. Passwords and SNMP communities are never in the table: type them at start, or put `TGEN_DUT_PASSWORD_<NAME>=…` / `TGEN_DUT_SNMP_<NAME>=…` in `/etc/tgen/dut-passwords.env` and restart the controller. The command-line tools read the same table when run with `sudo`; without it they fall back to `deploy/duts.toml`.
+**Devices under test** are managed in the *Devices under test* table on the **Nodes & settings** page: *Add device*, *Edit* and *Remove*. Changes apply to the next run; no playbook or restart is needed. The table is kept in `/var/lib/tgen/duts.json` (part of every backup). The first time the controller starts without it, it copies `deploy/duts.toml` (or `deploy/duts.example.toml`) into it; after that the table is the configuration. The one exception: a device newly added to `deploy/duts.example.toml` by an update (such as the Cisco 4300) is added to the table once, when the controller restarts; if you remove it, it stays removed. Passwords and SNMP communities are never in the table: type them at start, or put `TGEN_DUT_PASSWORD_<NAME>=…` / `TGEN_DUT_SNMP_<NAME>=…` in `/etc/tgen/dut-passwords.env` and restart the controller. The command-line tools read the same table when run with `sudo`; without it they fall back to `deploy/duts.toml`.
+
+**The lab devices** are all on the lab switch, with one port for both networks:
+
+| Device | Name in the table | BGP (test) address | SSH address | Port |
+|---|---|---|---|---|
+| MikroTik CRS106 (RouterOS 7) | `mikrotik` | 10.100.0.111 | 192.168.100.111 | 1 Gb/s |
+| Cisco ASR-920 (IOS-XE) | `asr920` | 10.100.0.200 | 192.168.100.200 | 1 Gb/s |
+| Cisco 1841 (IOS 15.1) | `c1841` | 10.100.0.100 | 192.168.100.100 | 100 Mb/s |
+| Cisco 4300 (IOS-XE) | `c4300` | 10.100.0.220 | 192.168.100.220 | 1 Gb/s, GE0/0/0 |
+
+All use AS 64500. A new router needs its base configuration once, from the console: addresses, an SSH user and `router bgp 64500`. For the Cisco 4300 it is in `deploy/cisco-4300.cfg`. The BGP neighbours are added and removed by the controller for each run.
 
 ## 2. First login
 
@@ -115,7 +126,7 @@ Pick a **preset**, then adjust the phases if needed:
 
 - **Send data-plane traffic through the DUT** (Router role): traffic from every router's node to the prefixes it announces, through the DUT.
   - Settings: rate (Mbit/s L1), frame size (IMIX, 64, 512 or 1518 B), destinations per router, and the baseline time before the next phase.
-  - Rate guide: the ASR-920 is fine at 100–200 Mbit/s; use 10 Mbit/s for the MikroTik (it forwards in software) and for the 1841 (100 Mb/s port).
+  - Rate guide: the ASR-920 is fine at 100–200 Mbit/s; use 10 Mbit/s for the MikroTik (it forwards in software) and for the 1841 (100 Mb/s port). The Cisco 4300 forwards only up to its throughput licence (ISR 4321 50, 4331 100, 4351 200 Mbit/s without a performance licence), so stay below what `show platform hardware throughput level` reports.
   - For the run, the DUT gets a discard route for 10.0.0.0/8 (Null0 on Cisco, a blackhole on MikroTik) and ICMP redirects off. Both are removed afterwards. They keep traffic to withdrawn prefixes from leaking out through the DUT's default route.
   - **Turn the switch on after choosing the device and preset, and check it is still on before Start.** A Re-run of a run that had no traffic leaves it off.
 - **Full-load traffic beside the run:** crafted traffic from every other node into a sink node while the BGP run is active (AC6). It does not go through the DUT.
@@ -186,7 +197,7 @@ This page runs the Benchmark page's BGP test on several devices with the same fi
    - Rate series (paced runs from the lowest rate up until the knee; on Cisco once with the device's own MRAI and once with MRAI 0);
    - Scale (larger and larger tables until one fails).
 4. **Pause between runs** (30 s) and **Stop on failure** (a failed connection test or smoke skips the rest of that device).
-5. **Start multi-device test.** The estimate gives the expected duration (one to two hours for all three lab devices). Don't log in to the DUTs while it runs: the MikroTik's CPU is small.
+5. **Start multi-device test.** The estimate gives the expected duration (about four and a half hours for all four lab devices with every step on; untick devices or steps for a shorter test). Don't log in to the DUTs while it runs: the MikroTik's CPU is small.
 
 The result is a **comparison table** (sustainable rate, knee, deliveries/s, largest scale), exportable as CSV or Markdown, and a **knee chart** (delivered against offered, log/log). The knee is where the DUT falls behind: its output drops below 90 % of what is offered, or routes are still missing more than 5 s plus the device's MRAI after the last send.
 

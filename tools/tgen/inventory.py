@@ -9,7 +9,8 @@ Where it is read from, first match wins:
   deploy/duts.toml          a customised file in the checkout
   deploy/duts.example.toml  the lab as shipped
 The first time the controller starts without duts.json it copies the file it would
-otherwise read into it; from then on the web table is the configuration.
+otherwise read into it; from then on the web table is the configuration. A device that
+duts.example.toml gains later is added to the table once (add_shipped); removing it sticks.
 
 A profile fills in command-line defaults; anything given on the command line wins.
 All peer addresses are kept out of the router pool.
@@ -40,6 +41,8 @@ class InventoryError(ValueError):
 
 
 STORE_DEFAULT = Path("/var/lib/tgen/duts.json")
+SHIPPED = REPO / "deploy" / "duts.example.toml"
+SHIPPED_FIRST = ("mikrotik", "asr920", "c1841")     # in every table written before "shipped" was recorded
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 SECRET_KEYS = ("snmp_community", "community", "password")
 
@@ -57,7 +60,7 @@ def source_path() -> Path:
     if os.access(STORE_DEFAULT, os.R_OK):
         return STORE_DEFAULT
     own = REPO / "deploy" / "duts.toml"
-    return own if own.exists() else REPO / "deploy" / "duts.example.toml"
+    return own if own.exists() else SHIPPED
 
 
 def load_raw(p: Path | None = None) -> dict[str, dict]:
@@ -110,7 +113,15 @@ def load(p: Path | None = None) -> dict[str, dict]:
     return out
 
 
-def save(raw: dict[str, dict], p: Path | None = None) -> Path:
+def _shipped(store: Path) -> list[str]:
+    """Devices of duts.example.toml the table has already been offered."""
+    if not store.exists():
+        return list(load_raw(SHIPPED))
+    data = json.loads(store.read_text())
+    return list(data["shipped"]) if isinstance(data.get("shipped"), list) else list(SHIPPED_FIRST)
+
+
+def save(raw: dict[str, dict], p: Path | None = None, shipped: list[str] | None = None) -> Path:
     """Write the controller's table (JSON), atomically. Checks every profile and that no two
     devices share a BGP address."""
     p = p or path()
@@ -123,9 +134,10 @@ def save(raw: dict[str, dict], p: Path | None = None) -> Path:
         if ip in seen:
             raise InventoryError(f"{name} and {seen[ip]} have the same BGP address {ip}")
         seen[ip] = name
+    shipped = _shipped(p) if shipped is None else shipped
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"version": 1, "devices": raw}, indent=2) + "\n")
+    tmp.write_text(json.dumps({"version": 1, "shipped": shipped, "devices": raw}, indent=2) + "\n")
     tmp.chmod(0o640)
     tmp.replace(p)
     return p
@@ -140,6 +152,22 @@ def seed(store: Path) -> bool:
         check(n, d, source_path().name)
     save(raw, store)
     return True
+
+
+def add_shipped(store: Path) -> list[str]:
+    """Controller start: add the devices duts.example.toml gained since this table was written,
+    each one once. A name or BGP address already in the table is left as it is. Returns the
+    names added."""
+    known, lab = _shipped(store), load_raw(SHIPPED)
+    new = [n for n in lab if n not in known]
+    if not new:
+        return []
+    raw = load_raw(store)
+    ips = {str(d.get("peer_ip")) for d in raw.values()}
+    added = [n for n in new if n not in raw and str(lab[n]["peer_ip"]) not in ips]
+    raw.update({n: lab[n] for n in added})
+    save(raw, store, shipped=known + new)
+    return added
 
 
 def reserved_ips(inv: dict[str, dict] | None = None) -> list[str]:

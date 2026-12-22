@@ -53,9 +53,9 @@ def test_seeded_from_file(client):
     store = cfg.data_dir / "duts.json"
     assert os.environ["TGEN_DUTS_STORE"] == str(store) and store.exists()
     inv = c.get("/api/inventory").json()
-    assert list(inv["devices"]) == ["mikrotik", "asr920", "c1841"]
+    assert list(inv["devices"]) == ["mikrotik", "asr920", "c1841", "c4300"]
     assert "ssh_host" in inv["devices"]["mikrotik"] and "name" not in inv["devices"]["mikrotik"]
-    assert set(c.get("/api/duts").json()) == {"mikrotik", "asr920", "c1841"}
+    assert set(c.get("/api/duts").json()) == {"mikrotik", "asr920", "c1841", "c4300"}
 
 
 def test_add_change_rename_remove(client):
@@ -74,7 +74,7 @@ def test_add_change_rename_remove(client):
     # rename, keeping its place
     r = c.put("/api/inventory/bird6", json=NEW | {"name": "bird-06", "asn": 65001})
     assert r.status_code == 200, r.text
-    assert list(r.json()["devices"]) == ["mikrotik", "asr920", "c1841", "bird-06"]
+    assert list(r.json()["devices"]) == ["mikrotik", "asr920", "c1841", "c4300", "bird-06"]
     assert r.json()["devices"]["bird-06"]["asn"] == 65001
     assert c.put("/api/inventory/nope", json=NEW).status_code == 404
     assert c.put("/api/inventory/bird-06", json=NEW | {"name": "asr920"}).status_code == 409
@@ -102,7 +102,41 @@ def test_cli_reads_the_store(tmp_path, monkeypatch):
     raw = inventory.load_raw()
     del raw["c1841"]
     inventory.save(raw)
-    assert list(inventory.load()) == ["mikrotik", "asr920"]
+    assert list(inventory.load()) == ["mikrotik", "asr920", "c4300"]
     assert inventory.load()["asr920"]["device_mrai_s"] == 30
     with pytest.raises(inventory.InventoryError):
         inventory.save({"a": {"adapter": "cisco", "peer_ip": "10.0.0.1"}, "b": {"adapter": "cisco", "peer_ip": "10.0.0.1"}})
+
+
+def test_shipped_device_added_once(tmp_path, monkeypatch):
+    """A table from before the Cisco 4300 gets it at the next start; removing it sticks."""
+    store = tmp_path / "duts.json"
+    monkeypatch.setenv("TGEN_DUTS_STORE", str(store))
+    old = inventory.load_raw(inventory.SHIPPED)
+    del old["c4300"], old["c1841"]                       # the 1841 was removed on the page
+    old["asr920"]["label"] = "edited"
+    store.write_text(json.dumps({"version": 1, "devices": old}))
+    assert inventory.add_shipped(store) == ["c4300"]
+    raw = inventory.load_raw()
+    assert list(raw) == ["mikrotik", "asr920", "c4300"] and raw["asr920"]["label"] == "edited"
+    assert raw["c4300"]["peer_ip"] == "10.100.0.220" and raw["c4300"]["ssh_host"] == "192.168.100.220"
+    assert "10.100.0.220" in inventory.reserved_ips()
+    del raw["c4300"]
+    inventory.save(raw)
+    assert inventory.add_shipped(store) == [] and "c4300" not in inventory.load_raw()
+
+
+def test_shipped_device_already_entered_by_hand(tmp_path):
+    store = tmp_path / "duts.json"
+    store.write_text(json.dumps({"version": 1, "devices": {"isr": {"adapter": "cisco", "peer_ip": "10.100.0.220"}}}))
+    assert inventory.add_shipped(store) == []
+    assert list(inventory.load_raw(store)) == ["isr"]
+
+
+def test_change_a_device_on_a_reserved_address(client):
+    """TRAFFIC_RESERVED holds the DUT addresses, which must not stop their own table rows."""
+    c, cfg = client
+    assert "10.100.0.220" in cfg.reserved_ips
+    row = c.get("/api/inventory").json()["devices"]["c4300"]
+    r = c.put("/api/inventory/c4300", json=row | {"name": "c4300", "label": "Cisco 4331 (IOS-XE)"})
+    assert r.status_code == 200, r.text

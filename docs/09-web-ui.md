@@ -90,7 +90,7 @@ The confirmed controls K1–K11 (doc 04 v1.2), plus **K12 Test network topology*
   - It runs the same steps as `tools/tgen_suite.py` as ordinary runs (each one appears in History), one at a time, with the device sizes and MRAI variants from the device table (Nodes & settings) and the knee rule from `tools/tgen/knee.py`.
   - Passwords are kept in memory for the scheme only.
 - **Topology (K12):** `GET /api/topology` (no secrets): nodes with management and test addresses and roles, devices with BGP and SSH addresses, model, AS and port, gateway, public address, emulated‑router range. The page draws it as one SVG and highlights the device in the running step.
-- **Open point:** the physical wiring between the Super6C board port ETH0 and the three devices (one lab switch? which ports?) is drawn as "Lab switch" until confirmed.
+- **Open point:** the physical wiring between the Super6C board port ETH0 and the devices (one lab switch? which ports?) is drawn as "Lab switch" until confirmed.
 
 K12 approved by the user on 2026‑11‑12 ("this is it"); doc 04 is now v1.3.
 

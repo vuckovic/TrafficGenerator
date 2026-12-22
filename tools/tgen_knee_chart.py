@@ -38,7 +38,7 @@ DASH = ' stroke-dasharray="7 5"'
 # categorical slots (validated reference palette, light / dark); colour follows the device
 SLOTS = [("#2a78d6", "#3987e5"), ("#eb6834", "#d95926"), ("#1baf7a", "#199e70"), ("#6250d6", "#9085e9"),
          ("#e87ba4", "#d55181"), ("#008300", "#008300")]
-FIXED_SLOT = {"mikrotik": 0, "asr920": 1, "c1841": 2, "bird": 3}
+FIXED_SLOT = {"mikrotik": 0, "asr920": 1, "c1841": 2, "bird": 3, "c4300": 4}
 
 
 # ------------------------------------------------------------------ data
@@ -369,7 +369,7 @@ def main() -> int:
         loaded = list(newest.values())
     if not loaded:
         sys.exit("no usable rate series found")
-    order = {d: i for i, d in enumerate(["mikrotik", "asr920", "c1841", "bird"])}
+    order = {d: i for i, d in enumerate(["mikrotik", "asr920", "c1841", "c4300", "bird"])}
     loaded.sort(key=lambda s: (order.get(s["device"], 9), s["device"], s["mrai"]))
     out = Path(a.out).expanduser() if a.out else RESULTS / time.strftime("knee-%Y%m%d-%H%M%S.html")
     out.write_text(build(loaded))
