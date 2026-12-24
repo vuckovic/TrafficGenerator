@@ -450,6 +450,15 @@ def main() -> int:
                 w = ph.evaluate("document.documentElement.scrollWidth")
                 check(w <= 392, f"{tab}: no horizontal scroll at 390 px (scroll width {w})")
 
+            print("traffic form widths", flush=True)
+            pg.goto(base + "/#traffic"); pg.wait_for_selector("[data-view=traffic]:not([hidden])"); pg.wait_for_timeout(800)
+            pg.fill("#trRate", "1000")
+            for w in (1440, 1280, 1024, 390):
+                pg.set_viewport_size({"width": w, "height": 1000})
+                iw, sw, cw = pg.evaluate("() => { const e = document.getElementById('trRate'); return [e.offsetWidth, e.scrollWidth, e.clientWidth]; }")
+                check(iw >= 60 and sw <= cw, f"the total target rate is readable at {w} px ({iw} px wide)")
+            pg.set_viewport_size({"width": 1440, "height": 1000})
+
             print("other tabs", flush=True)
             pg.click("#tabs a[data-tab=settings]")
             pg.wait_for_function("document.querySelectorAll('#nodesBody tr').length === 6")
